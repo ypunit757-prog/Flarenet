@@ -27,6 +27,8 @@ concurrency:
 jobs:
   log:
     runs-on: ubuntu-latest
+    # without a limit a hung run holds the queue (concurrency group) for up to 6 hours
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Check for the frozen model
@@ -47,8 +49,8 @@ jobs:
       - name: Install (CPU PyTorch)
         if: steps.model.outputs.ok == 'true'
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e .
+          pip install --retries 6 --timeout 60 torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --retries 6 --timeout 60 -e .
       - name: Get the existing log from the data branch
         if: steps.model.outputs.ok == 'true'
         run: |

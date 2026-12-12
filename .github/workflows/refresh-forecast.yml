@@ -19,6 +19,8 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
+    # without a limit a hung run holds the queue (concurrency group) for up to 6 hours
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Check for a model
@@ -33,8 +35,8 @@ jobs:
       - name: Install (CPU PyTorch)
         if: steps.model.outputs.ok == 'true'
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install -e .
+          pip install --retries 6 --timeout 60 torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --retries 6 --timeout 60 -e .
       - name: Export forecast from live SWPC data
         if: steps.model.outputs.ok == 'true'
         run: |
@@ -45,8 +47,16 @@ jobs:
           # models/explain_global.json (scripts/explain_model.py) is shown on the Explainable AI page when it is committed
           GLOBAL=""
           if [ -f models/explain_global.json ]; then GLOBAL="--explain-global models/explain_global.json"; fi
-          python scripts/export_web.py -c configs/live_swpc.yaml --checkpoint models/flarenet.pt \
-            --source swpc_live --days 7 $STACK $GLOBAL --out out/forecast.json
+          # NOAA SWPC now and then answers with an error or times out for a minute or two: try three times before the
+          # run is marked failed (a longer outage still fails it, so it is not hidden)
+          ok=0
+          for attempt in 1 2 3; do
+            if python scripts/export_web.py -c configs/live_swpc.yaml --checkpoint models/flarenet.pt \
+                --source swpc_live --days 7 $STACK $GLOBAL --out out/forecast.json; then ok=1; break; fi
+            echo "::warning::export attempt $attempt of 3 failed"
+            if [ "$attempt" != 3 ]; then sleep 60; fi
+          done
+          if [ "$ok" != 1 ]; then echo "::error::the forecast could not be exported after 3 attempts (NOAA SWPC unreachable?)"; exit 1; fi
       - name: Decide alerts
         if: steps.model.outputs.ok == 'true'
         # Optional repository variables (Settings, Secrets and variables, Variables): ALERT_LEVEL (sensitive | balanced |

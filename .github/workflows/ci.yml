@@ -66,12 +66,23 @@ jobs:
   api-image:
     # the Docker image of the API builds, starts and answers its health check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t flarenet-api backend
       - name: Smoke test
         run: |
           docker run -d --name api -p 8000:8000 flarenet-api
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/api/health && break || sleep 1; done
-          curl -fsS http://127.0.0.1:8000/api/forecast | head -c 200
+          up=0
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/api/health; then up=1; break; fi
+            sleep 1
+          done
+          if [ "$up" != 1 ]; then docker logs api; echo "::error::the API did not answer /api/health in 40 s"; exit 1; fi
+          echo
+          # Save the answer first: "curl ... | head -c 200" fails at random under bash -o pipefail (head closes the
+          # pipe, curl gets a write error), which is what GitHub's default shell uses.
+          curl -fsS http://127.0.0.1:8000/api/forecast -o /tmp/forecast.json
+          head -c 200 /tmp/forecast.json; echo
+          python3 -c "import json; d = json.load(open('/tmp/forecast.json')); assert d['forecast']['p'], 'no forecast'"
           docker logs api

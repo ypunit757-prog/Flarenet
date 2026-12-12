@@ -93,6 +93,23 @@ uv run python scripts/explain_model.py -c configs/noaa_all_chrono.yaml --checkpo
 ```
 Until you do, the Results page says the comparison has not been run, and shows no numbers for it.
 
+## When a run is red
+Open the run on GitHub (Actions tab), click the red step and read its last lines. What each one usually means:
+
+| Workflow, step | Cause | What happens |
+|---|---|---|
+| CI, `api-image`, Smoke test | an earlier version piped `curl` into `head`, which fails at random under GitHub's `bash -eo pipefail` | fixed: the answer is saved to a file first |
+| Refresh forecast, Install | the PyTorch or PyPI download dropped | pip retries 6 times; run again if it still fails |
+| Refresh forecast, Export forecast | NOAA SWPC timed out or answered with an error | the export is tried 3 times, 60 s apart; red only if all three fail, and the site keeps the last forecast and marks it out of date |
+| Refresh forecast, Publish | another job pushed to `data` at the same moment | the job pulls with rebase and pushes again |
+| Refresh forecast, "Cancelled" (grey) | GitHub keeps one waiting run per queue and cancels extra waiting ones | normal, nothing to fix |
+| Daily forward-test log | `models/daily_model_live.pkl` is not committed | stops on purpose with an error message |
+
+Scheduled runs are not guaranteed: GitHub starts them late or skips them, so the 30-minute schedule usually gives a few runs a day.
+For a fresh forecast every 30 minutes, call the `workflow_dispatch` endpoint from an outside timer (for example cron-job.org with
+a fine-grained token that has Actions read and write on this repository only; never put the token in the repository).
+The same timer can call `/api/health` of the Render API every 10 minutes so the free plan does not go to sleep.
+
 ## What to expect
 - Until the first live run succeeds, the API serves its bundled **simulated** demo and the page says so.
 - If the model checkpoint is not committed, the refresh job skips and the demo stays.
