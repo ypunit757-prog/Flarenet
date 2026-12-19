@@ -83,6 +83,12 @@ jobs:
           if git rev-parse --verify origin/data >/dev/null 2>&1; then git checkout -B data origin/data; else git checkout --orphan data && git rm -rf . >/dev/null 2>&1 || true; fi
           cp out/forecast.json forecast.json
           git add forecast.json
+          # Vercel builds every pushed branch. Its project Root Directory is "frontend", which must exist on every branch
+          # (otherwise each push to this data-only branch fails with 'Root Directory "frontend" does not exist').
+          # This stub keeps that folder here and switches deployments off for this branch.
+          mkdir -p frontend
+          printf '%s\n' '{' '  "git": { "deploymentEnabled": false },' '  "ignoreCommand": "exit 0"' '}' > frontend/vercel.json
+          git add frontend/vercel.json
           for f in alerts.json alert_state.json; do
             if [ -f "out/$f" ]; then cp "out/$f" "$f"; git add "$f"; fi
           done

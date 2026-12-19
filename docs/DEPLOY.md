@@ -40,6 +40,12 @@ The free plan sleeps after idle time, so the first request can take up to a minu
 2. Environment variable `VITE_API_URL` = `https://<service>.onrender.com`.
 3. Deploy. Then put the Vercel URL into Render's `FRONTEND_ORIGIN` and redeploy the API.
 
+Vercel builds every branch that is pushed, including the data-only `data` branch that the refresh job updates every 30 minutes.
+Because the Root Directory is `frontend`, that folder has to exist on every branch. The refresh job therefore writes a small
+`frontend/vercel.json` into the `data` branch (`git.deploymentEnabled: false`, `ignoreCommand: "exit 0"`), so Vercel does not build it.
+Without it, each push to `data` shows a red "Root Directory "frontend" does not exist" deployment (and counts towards the free
+plan's 100 deployments per day).
+
 ## 5. Alerts (optional)
 The refresh job decides alerts with the rules in `src/flarenet/alerts/engine.py`: no alert from stale, simulated or invalid data,
 one alert per episode, a cool-down between announcements, and forecasts kept apart from observed flares. It writes
@@ -102,6 +108,7 @@ Open the run on GitHub (Actions tab), click the red step and read its last lines
 | Refresh forecast, Install | the PyTorch or PyPI download dropped | pip retries 6 times; run again if it still fails |
 | Refresh forecast, Export forecast | NOAA SWPC timed out or answered with an error | the export is tried 3 times, 60 s apart; red only if all three fail, and the site keeps the last forecast and marks it out of date |
 | Refresh forecast, Publish | another job pushed to `data` at the same moment | the job pulls with rebase and pushes again |
+| Vercel, preview deployment of branch `data` | Vercel builds every branch and `data` had no `frontend/` folder | fixed: the refresh job writes `frontend/vercel.json` into `data`; deployments of that branch are switched off |
 | Refresh forecast, "Cancelled" (grey) | GitHub keeps one waiting run per queue and cancels extra waiting ones | normal, nothing to fix |
 | Daily forward-test log | `models/daily_model_live.pkl` is not committed | stops on purpose with an error message |
 
