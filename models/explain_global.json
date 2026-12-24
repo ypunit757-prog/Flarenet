@@ -1,0 +1,170 @@
+{
+  "generated": "2026-11-11T09:47:46Z",
+  "method": "Permutation importance (fall in ROC-AUC when a group of inputs is shuffled between windows) and the mean size of Shapley contributions over a sample of windows, on a dataset the models were not trained on.",
+  "dataset": "goes18_test",
+  "period": {
+    "start": "2025-04-08",
+    "end": "2026-09-30"
+  },
+  "windows": 4000,
+  "flare_windows": 556,
+  "trees": {
+    "baseline_auc": 0.828,
+    "groups": [
+      {
+        "id": "activity_days",
+        "label": "Background activity over the last 1 to 3 days",
+        "auc_drop": 0.0453,
+        "auc_drop_std": 0.0029,
+        "mean_abs_shapley": 0.4642
+      },
+      {
+        "id": "flares_day",
+        "label": "Flares in the last day",
+        "auc_drop": 0.0287,
+        "auc_drop_std": 0.0038,
+        "mean_abs_shapley": 0.2589
+      },
+      {
+        "id": "level_now",
+        "label": "X-ray level right now",
+        "auc_drop": 0.0064,
+        "auc_drop_std": 0.0031,
+        "mean_abs_shapley": 0.181
+      },
+      {
+        "id": "flares_hours",
+        "label": "Flares in the last 3 to 6 hours",
+        "auc_drop": 0.004,
+        "auc_drop_std": 0.0014,
+        "mean_abs_shapley": 0.1653
+      },
+      {
+        "id": "flares_3days",
+        "label": "Flares in the last 3 days",
+        "auc_drop": 0.004,
+        "auc_drop_std": 0.0017,
+        "mean_abs_shapley": 0.1733
+      },
+      {
+        "id": "peak_hours",
+        "label": "Peak flux over the last 3 to 12 hours",
+        "auc_drop": 0.0021,
+        "auc_drop_std": 0.0013,
+        "mean_abs_shapley": 0.1816
+      },
+      {
+        "id": "since_flare",
+        "label": "Time since the last C, M and X flare",
+        "auc_drop": 0.0011,
+        "auc_drop_std": 0.0004,
+        "mean_abs_shapley": 0.1217
+      },
+      {
+        "id": "trend",
+        "label": "Rising or falling flux",
+        "auc_drop": 0.0005,
+        "auc_drop_std": 0.0002,
+        "mean_abs_shapley": 0.0265
+      },
+      {
+        "id": "coverage",
+        "label": "How complete the last 24 hours of data are",
+        "auc_drop": 0.0001,
+        "auc_drop_std": 0.0003,
+        "mean_abs_shapley": 0.0078
+      }
+    ]
+  },
+  "network": {
+    "baseline_auc": 0.8035,
+    "groups": [
+      {
+        "id": "ewma_sxr_4h",
+        "label": "4-hour running average of the flux",
+        "auc_drop": 0.1007,
+        "auc_drop_std": 0.0027,
+        "mean_abs_shapley": 2.9864
+      },
+      {
+        "id": "log_hxr",
+        "label": "Short-band X-ray flux",
+        "auc_drop": 0.022,
+        "auc_drop_std": 0.0048,
+        "mean_abs_shapley": 0.6436
+      },
+      {
+        "id": "max_sxr_6h",
+        "label": "Highest flux in the last 6 hours",
+        "auc_drop": 0.0176,
+        "auc_drop_std": 0.0028,
+        "mean_abs_shapley": 0.2326
+      },
+      {
+        "id": "log_fluence_1h",
+        "label": "Energy released in the last hour",
+        "auc_drop": 0.0065,
+        "auc_drop_std": 0.0034,
+        "mean_abs_shapley": 1.0634
+      },
+      {
+        "id": "d_log_hxr",
+        "label": "Rate of change of the short-band flux",
+        "auc_drop": 0.0055,
+        "auc_drop_std": 0.0001,
+        "mean_abs_shapley": 0.3342
+      },
+      {
+        "id": "hardness",
+        "label": "Spectral hardness (short band against long band)",
+        "auc_drop": 0.0054,
+        "auc_drop_std": 0.0021,
+        "mean_abs_shapley": 0.3051
+      },
+      {
+        "id": "log_sxr",
+        "label": "Soft X-ray flux (long band)",
+        "auc_drop": 0.0052,
+        "auc_drop_std": 0.0039,
+        "mean_abs_shapley": 0.7391
+      },
+      {
+        "id": "recent_flare_rate_6h",
+        "label": "Flares detected in the last 6 hours",
+        "auc_drop": 0.0045,
+        "auc_drop_std": 0.001,
+        "mean_abs_shapley": 0.6476
+      },
+      {
+        "id": "max_sxr_2h",
+        "label": "Highest flux in the last 2 hours",
+        "auc_drop": 0.0026,
+        "auc_drop_std": 0.0007,
+        "mean_abs_shapley": 0.4988
+      },
+      {
+        "id": "d_log_sxr",
+        "label": "Rate of change of the soft flux",
+        "auc_drop": 0.0002,
+        "auc_drop_std": 0.0,
+        "mean_abs_shapley": 0.1452
+      },
+      {
+        "id": "d2_log_sxr",
+        "label": "Acceleration of the soft flux",
+        "auc_drop": 0.0001,
+        "auc_drop_std": 0.0,
+        "mean_abs_shapley": 0.0244
+      },
+      {
+        "id": "d2_log_hxr",
+        "label": "Acceleration of the short-band flux",
+        "auc_drop": -0.0005,
+        "auc_drop_std": 0.0001,
+        "mean_abs_shapley": 0.1244
+      }
+    ]
+  },
+  "shap_features": null,
+  "shap_note": null
+}
