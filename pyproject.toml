@@ -26,6 +26,8 @@ dependencies = [
 netcdf = ["netCDF4>=1.6"]
 # XGBoost for scripts/compare_models.py, SHAP for scripts/explain_model.py --shap (both optional)
 ml = ["xgboost>=2.0", "shap>=0.45"]
+# JSOC client for the SHARP magnetic-field experiment (scripts/sharp_fetch.py, sharp_check.py)
+sharp = ["drms>=0.7"]
 dev = ["pytest>=7.4", "ruff>=0.4", "netCDF4>=1.6"]
 
 [project.scripts]
@@ -52,4 +54,6 @@ ignore = ["E501"]
 default-groups = ["dev"]
 
 [dependency-groups]
+# JSOC client for the SHARP magnetic-field experiment (scripts/sharp_fetch.py, sharp_check.py)
+sharp = ["drms>=0.7"]
 dev = ["pytest>=7.4", "ruff>=0.4", "netCDF4>=1.6"]

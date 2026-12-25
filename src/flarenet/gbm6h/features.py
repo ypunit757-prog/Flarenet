@@ -11,6 +11,7 @@ the flux has fallen; without that delay a flare that peaked a minute ago would c
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 
 import numpy as np
@@ -101,13 +102,20 @@ def window_features(
 
 
 def set_features(
-    ws: WindowSet, bundles: dict[str, LightcurveBundle], horizon_min: int, stride_min: int = 0
+    ws: WindowSet,
+    bundles: dict[str, LightcurveBundle],
+    horizon_min: int,
+    stride_min: int = 0,
+    extra: Callable[[pd.DatetimeIndex], pd.DataFrame] | None = None,
 ) -> tuple[pd.DataFrame, np.ndarray]:
     """Feature table for the windows of ``ws`` and the row positions of ``ws`` it covers.
 
     ``stride_min`` > 0 keeps about one window per ``stride_min`` minutes of each source (neighbouring windows differ
     by one minute and would only slow the tree model down); 0 keeps every window. The returned index (``t_issue`` as
-    UTC time) aligns row by row with ``ws.subset(rows)``."""
+    UTC time) aligns row by row with ``ws.subset(rows)``.
+
+    ``extra`` (optional) maps the UTC issue times to more feature columns, row by row (the SHARP experiment); the
+    default adds nothing, so every existing caller is unchanged."""
     prepared = {}
     frames, rows = [], []
     for k, name in enumerate(ws.source_names):
@@ -132,4 +140,8 @@ def set_features(
     if not frames:
         return pd.DataFrame(), np.zeros(0, dtype=int)
     table, rows = pd.concat(frames), np.concatenate(rows)
+    if extra is not None:
+        ex = extra(table.index)
+        ex.index = table.index  # positional: the same issue times, row by row
+        table = pd.concat([table, ex], axis=1)
     return table, rows

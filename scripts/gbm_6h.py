@@ -31,6 +31,26 @@ from flarenet.orchestration import runner as orch
 from flarenet.pipelines.training.checkpoint import load_checkpoint
 
 
+def sharp_extra(cache_dir: str, latency_min: float):
+    """The ``extra`` hook of ``set_features``: SHARP summary rows aligned to the forecast times, with a coverage report."""
+    from flarenet.sharp import attach, disk_summary, load_cache
+
+    raw = load_cache(cache_dir)
+    if raw.empty:
+        raise SystemExit(f"No SHARP files in {cache_dir}: run scripts/sharp_fetch.py first.")
+    summary = disk_summary(raw)
+    print(f"SHARP: {len(raw)} region records, {len(summary)} times, {summary.index.min():%Y-%m-%d} to "
+          f"{summary.index.max():%Y-%m-%d}; records usable {latency_min:.0f} min after their stamp")  # fmt: skip
+
+    def extra(times):
+        out = attach(summary, times, latency_min=latency_min)
+        have = float(out["m_usflux_sum"].notna().mean()) if len(out) else float("nan")
+        print(f"SHARP: {have:.0%} of {len(out)} forecast times have a magnetic record")
+        return out
+
+    return extra
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("-c", "--config", required=True)
@@ -49,6 +69,11 @@ def main(argv=None) -> int:
     )
     ap.add_argument("--install", metavar="PATH",
                     help="also copy the stack file for the live forecast to PATH (e.g. models/gbm6h_live.pkl); needs --live-compatible")  # fmt: skip
+    ap.add_argument("--sharp", metavar="CACHE_DIR",
+                    help="EXPERIMENT: add SDO/HMI active-region magnetic features from the cache made by scripts/sharp_fetch.py; "
+                         "never installed live; judge it with scripts/compare_stacks.py")  # fmt: skip
+    ap.add_argument("--sharp-latency-min", type=float, default=180.0,
+                    help="how old a SHARP record must be before a forecast may use it (measure it with scripts/sharp_check.py)")  # fmt: skip
     ap.add_argument("--bootstrap", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
@@ -59,6 +84,11 @@ def main(argv=None) -> int:
     if a.install and not a.live_compatible:
         print(
             "--install needs --live-compatible: the live feed cannot provide the 27-day and 168-hour features."
+        )
+        return 2
+    if a.install and a.sharp:
+        print(
+            "--install cannot be combined with --sharp: the live forecast has no magnetic data yet."
         )
         return 2
     cfg = load_config(a.config)
@@ -73,9 +103,14 @@ def main(argv=None) -> int:
         LIVE_COMPATIBLE_DROP if a.live_compatible else ()
     )
     suffix = "_gbm_live" if a.live_compatible else "_gbm"
+    if a.sharp:
+        suffix += "_sharp"
+        extra = sharp_extra(a.sharp, a.sharp_latency_min)
+    else:
+        extra = None
     out = Path(a.out) if a.out else Path(cfg.paths.runs_dir) / f"{cfg.run_name}{suffix}"
     fit_and_evaluate(cfg, ctx.state["splits"], ctx.state["bundles"], lm, device, out,
-                     train_stride=a.train_stride, n_boot=a.bootstrap, seed=a.seed, drop=drop, checkpoint_path=ckpt)  # fmt: skip
+                     train_stride=a.train_stride, n_boot=a.bootstrap, seed=a.seed, drop=drop, checkpoint_path=ckpt, extra=extra)  # fmt: skip
     print((out / "gbm6h_report.md").read_text())
     print(f"Written to {out}/")
     if a.install:

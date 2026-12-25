@@ -44,9 +44,11 @@ def drop_features(table: pd.DataFrame, patterns) -> tuple[pd.DataFrame, list[str
     return table.drop(columns=gone), gone
 
 
-def scored(ws, bundles, lm, gbm: HourlyGBM, device, horizon_min: int, stride_min: int = 0):
+def scored(
+    ws, bundles, lm, gbm: HourlyGBM, device, horizon_min: int, stride_min: int = 0, extra=None
+):
     """The windows of ``ws`` that have features, with the network's and the tree model's probabilities."""
-    tab, rows = set_features(ws, bundles, horizon_min, stride_min)
+    tab, rows = set_features(ws, bundles, horizon_min, stride_min, extra)
     sub = ws.subset(rows)
     _, _, p_cnn = infer(lm.model, align_channels(sub, lm.channels).X, lm.mu, lm.sg, device,
                         calibration=lm.calibration)  # fmt: skip
@@ -65,13 +67,13 @@ def _metrics(y, p, thr: float) -> dict:
 
 def fit_and_evaluate(
     cfg, splits: dict, bundles: dict, lm, device, out: Path, train_stride: int = 60, n_boot: int = 1000,
-    seed: int = 0, drop: tuple[str, ...] = (), checkpoint_path: Path | None = None,
+    seed: int = 0, drop: tuple[str, ...] = (), checkpoint_path: Path | None = None, extra=None,
 ) -> dict:  # fmt: skip
     out.mkdir(parents=True, exist_ok=True)
     horizon = cfg.data.horizon_min
 
     t = time.time()
-    tab, rows = set_features(splits["train"], bundles, horizon, train_stride)
+    tab, rows = set_features(splits["train"], bundles, horizon, train_stride, extra)
     y_tr = np.asarray(splits["train"].y_fc)[rows].astype(int)
     tab, dropped = drop_features(tab, drop)
     log.info("features for %d training windows in %.1f min", len(rows), (time.time() - t) / 60)
@@ -80,7 +82,9 @@ def fit_and_evaluate(
     log.info("tree model fitted on %d windows (%d flare-positive) in %.1f min",
              len(y_tr), int(y_tr.sum()), (time.time() - t) / 60)  # fmt: skip
 
-    v_ws, v_tab, v_cnn, v_gbm = scored(splits["val"], bundles, lm, gbm, device, horizon)
+    v_ws, v_tab, v_cnn, v_gbm = scored(
+        splits["val"], bundles, lm, gbm, device, horizon, extra=extra
+    )
     y_val = np.asarray(v_ws.y_fc).astype(int)
     stack = fit_stack(y_val, v_cnn, v_gbm)
     val_p = {"cnn": v_cnn, "gbm": v_gbm}
@@ -101,7 +105,7 @@ def fit_and_evaluate(
     held = {**{f"{k} (later period of a training source)": v for k, v in splits.get("test", {}).items()},
             **{k: v for k, v in splits.get("eval", {}).items()}}  # fmt: skip
     for name, ws in held.items():
-        sub, _, pc, pg = scored(ws, bundles, lm, gbm, device, horizon)
+        sub, _, pc, pg = scored(ws, bundles, lm, gbm, device, horizon, extra=extra)
         y = np.asarray(sub.y_fc).astype(int)
         probs = {"cnn": pc, "gbm": pg}
         if stack is not None:
