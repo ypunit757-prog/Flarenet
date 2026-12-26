@@ -20,6 +20,14 @@ About 10 to 25 minutes on a laptop for the eight-year GOES-16 series (most of it
 
 from __future__ import annotations
 
+# xgboost has to load before torch does. On macOS both bring their own OpenMP runtime, and when torch's comes first XGBoost
+# crashes the process (exit -11, or "OMP: Error #179") the moment it trains; `scripts/omp_check.py` shows the cases. Nothing
+# below may be imported before this block, and `tests/test_compare_entry.py` checks that nobody moves it.
+try:
+    import xgboost  # noqa: F401
+except ImportError:  # optional dependency: the comparison then reports the row as not run
+    pass
+
 import argparse
 import sys
 from pathlib import Path
