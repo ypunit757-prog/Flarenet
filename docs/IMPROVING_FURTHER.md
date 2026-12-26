@@ -391,3 +391,37 @@ SHARP features were disk-level summaries (maxima and sums over regions) and a pe
 Not tested: the network's own capacity (width, dropout, window length) and its learning curve, which need retraining
 (`scripts/challenger_6h.py`, hours). Given that the network adds nothing on top of the trees, a better network is the
 lever with the smallest expected effect on the stack.
+
+### Result of the model comparison (2026-12-26): the stack is never worse; XGBoost is the weakest tree model
+
+`scripts/compare_models.py -c configs/noaa_all_chrono.yaml --checkpoint models/flarenet.pt` on the author's Mac, after
+`compare_models.py` was changed to import xgboost before torch (on macOS the two bring separate OpenMP runtimes and XGBoost
+crashed when torch's came first; `scripts/omp_check.py` found it). It was run twice, with default threading and with
+`OMP_NUM_THREADS=1`; the tables are identical. All features are used (no `--live-compatible`), so the stack's AUC here
+(0.828) differs a little from the live-compatible 0.831 quoted earlier. One training seed.
+
+GOES-18 (12,668 windows, 1,646 flare-positive), difference from the CNN-BiLSTM with 95 % block-bootstrap intervals:
+
+| model | AUC | AUC difference | TSS difference | Brier difference |
+|---|---|---|---|---|
+| CNN-BiLSTM | 0.810 | | | |
+| LSTM | 0.813 | +0.003 (n.s.) | -0.001 (n.s.) | 0.000 (n.s.) |
+| Random Forest | 0.824 | +0.015 (0.001 to 0.030) | -0.007 (n.s.) | -0.000 (n.s.) |
+| XGBoost | 0.800 | -0.009 (n.s.) | -0.023 (n.s.) | +0.005 (worse) |
+| Gradient boosting (tree model) | 0.828 | +0.019 (0.006 to 0.032) | +0.025 (n.s.) | -0.002 (n.s.) |
+| Stack (network + gradient boosting) | 0.828 | +0.019 (0.010 to 0.028) | +0.033 (0.008 to 0.058) | -0.003 (better) |
+
+On the later GOES-16 part (6,878 windows) the stack is no better on AUC (+0.007, n.s.) or TSS (-0.010, n.s.) and better on
+Brier (-0.004); the tree model alone is no better on AUC and worse on TSS (-0.033); XGBoost is worse on all three
+(AUC -0.043, TSS -0.135, Brier +0.011); the LSTM is worse than the CNN-BiLSTM on all three there.
+
+- **The stack is the only model that is better than the network on every metric on GOES-18 and never worse on the later
+  GOES-16 part.** That supports the stack the live forecast uses; it does not show it beats everything, because only these
+  five models were tried.
+- **The CNN-BiLSTM's edge over a plain LSTM is not consistent**: clear on the later GOES-16 part, none on GOES-18.
+- **XGBoost is weaker than the repository's own tree model**, here with fixed, untuned settings (300 trees of depth 4,
+  positive-class weighting) against shallow, strongly regularised trees blended with a logistic regression. The capacity
+  check found that more flexible trees lose 0.004 to 0.008 AUC, which is consistent with this but does not prove it. The
+  result says this XGBoost setting is weaker, not that XGBoost cannot do better.
+- Thirty intervals are reported in total, so one or two borderline readings are expected by chance; the Random Forest AUC
+  gain (lower end 0.001) is the one to treat with most caution.
