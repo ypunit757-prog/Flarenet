@@ -1,18 +1,18 @@
 # Forward test: FlareNet vs NOAA on days that had not happened when the forecast was made
 
-**Too early to read: need at least 120 resolved days with at least 30 flare days; have 50 and 6.**
+**Too early to read: need at least 120 resolved days with at least 30 flare days; have 51 and 6.**
 
-- Forecast days logged: 63; resolved (outcome known): 50; unresolved: 2; written up to 6 h after their day began (counted): 39; written later than that (excluded): 11; calendar days with no forecast logged: 0.
+- Forecast days logged: 63; resolved (outcome known): 51; unresolved: 1; written up to 6 h after their day began (counted): 39; written later than that (excluded): 11; calendar days with no forecast logged: 0.
 - Model fingerprints in the log: 2e0f2e52aa.
-- Period: 2026-10-25 to 2026-12-24; flare days: 6.
+- Period: 2026-10-25 to 2026-12-25; flare days: 6.
 
-## Days with both forecasts (50 days)
+## Days with both forecasts (51 days)
 
 | forecaster | AUC | Brier | Brier skill | TSS (own threshold) |
 |---|---|---|---|---|
-| FlareNet | 0.867 | 0.086 | 0.183 | 0.508 |
-| NOAA as published (TSS at 0.5) | 0.884 | 0.084 | 0.209 | 0.288 |
-| NOAA recalibrated (frozen mapping) | 0.884 | 0.085 | 0.197 | 0.583 |
+| FlareNet | 0.870 | 0.085 | 0.184 | 0.511 |
+| NOAA as published (TSS at 0.5) | 0.887 | 0.082 | 0.211 | 0.289 |
+| NOAA recalibrated (frozen mapping) | 0.887 | 0.083 | 0.199 | 0.589 |
 
 Paired intervals need at least 60 days with both forecasts.
 
