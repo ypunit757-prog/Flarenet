@@ -325,3 +325,69 @@ training distribution left AUC at about 0.83 on GOES-18. That is consistent with
 one. Untried and still available: seed averaging through `scripts/challenger_6h.py` (hours; it would be the third
 candidate scored on GOES-18, so alpha 0.05 / 3 ≈ 0.017). GOES-18 has now informed three decisions, so each further
 candidate is judged on data that has already been used; the forward test is the only clean evaluation left.
+
+## Is it overfitting? `scripts/diagnose_6h.py` (2026-12-26)
+
+The only evidence read before building the check came from the log of the recent-split run (network alone): validation AUC
+was 0.714 after epoch 1, 0.718 at epoch 12 and 0.711 at epoch 23 while the training loss fell from 1.19 to 0.87, and the
+AUC on the unseen windows (0.777 on the later GOES-16 part, 0.813 on GOES-18) was higher than on validation. Training that
+goes on without moving validation AUC is mild over-training, but a model that overfits harmfully scores worse on unseen
+windows, and this one did not. That is a reason to test the idea, not a result.
+
+```bash
+uv run python scripts/diagnose_6h.py -c configs/noaa_all_chrono.yaml --live-compatible
+```
+
+It trains and installs nothing and writes `runs/goes_all_chrono_diagnose/diagnose_6h.md`. Five checks with reading rules
+fixed in `src/flarenet/gbm6h/diagnose.py` before any real number was seen: the gap between training and unseen windows;
+a learning curve of the tree model (25 / 50 / 75 / 100 % of the training blocks); simpler and more flexible trees; the
+persistence baseline (the highest X-ray level of the last 6 hours); and the AUC inside bands of that level, with the
+share of flare windows that follow a Sun showing nothing above C1. The network's own capacity and learning curve need
+retraining and stay with `scripts/challenger_6h.py`.
+
+What each outcome would mean: a simpler tree model scoring better on unseen windows means the default overfits and can be
+regularised; a learning curve still rising means more data of this kind would help; flat curve, no capacity effect and
+AUC close to persistence inside the quiet band mean the limit is the information in the X-ray record, which no
+retraining changes.
+
+### Result of the diagnostic (2026-12-26): not overfitting; most of the skill is persistence
+
+Run on the author's Mac: `scripts/diagnose_6h.py -c configs/noaa_all_chrono.yaml --live-compatible` against the live network
+(53,200 training windows, 2,070 flare-positive). AUC; the persistence column is the highest X-ray level of the last 6 hours
+used as a score, with no fitted parameter:
+
+| data | flare share | network | tree model | persistence | network - persistence | tree model - persistence |
+|---|---|---|---|---|---|---|
+| training windows (in sample) | 3.9 % | 0.946 | 0.957 | 0.932 | +0.014 | +0.025 |
+| validation | 22.3 % | 0.768 | 0.775 | 0.715 | +0.053 | +0.060 |
+| later part of GOES-16 | 32.8 % | 0.750 | 0.756 | 0.702 | +0.048 | +0.054 |
+| GOES-18 | 13.0 % | 0.810 | 0.832 | 0.790 | +0.020 | +0.042 |
+
+- **The training-to-unseen gap is mostly the data, not memorisation.** The network drops 0.178 AUC from training to
+  validation, which the script labels "large"; the persistence rule, with nothing to memorise, drops 0.217. The training years
+  are easy for any model (a quiet Sun in which flares follow visible activity). What the models add over persistence is larger
+  on unseen windows (+0.05) than in sample (+0.01 to +0.03), the opposite of what memorising training windows would give.
+- **The tree model does not overfit.** Simpler trees scored 0.829 on GOES-18 against 0.832 for the default, more flexible
+  trees 0.828; on validation 0.773 / 0.775 / 0.767. The default is the best of the three on both.
+- **More data of the same kind helps less and less.** Tree AUC on GOES-18 for 25 / 50 / 75 / 100 % of the training blocks:
+  0.813, 0.826, 0.830, 0.832 (validation 0.758, 0.768, 0.773, 0.775). Doubling from 50 % to 100 % added 0.006; doubling from
+  25 % to 50 % added 0.013. The next doubling would plausibly add about 0.003; that is an extrapolation, and it says
+  nothing about data of another kind (a different part of the solar cycle).
+- **Persistence is most of the AUC.** The one-line rule scores 0.790 on GOES-18; the network 0.810, the tree model 0.832.
+- **The quiet-Sun idea was wrong.** It was expected that flares from a Sun showing nothing above C1 would carry the
+  limit. They are 2 % of the flare windows on GOES-18 and 0 % on validation and later GOES-16. Nearly all flares follow a Sun
+  that is already active (C level 52 %, M or above 45 % on GOES-18); the difficulty is telling, among active hours, which
+  ones precede an M/X flare. Inside those bands the AUC is 0.71 to 0.77 (network 0.708 and 0.747, tree model 0.750 and 0.773
+  on GOES-18; persistence 0.681 and 0.595).
+- **The network adds nothing measurable on top of the trees.** The tree model alone scores 0.832 on GOES-18; the stack of
+  both was 0.831 (live run) and, in the recent-split run, 0.830 against 0.829. The trees see three days of engineered
+  history, the network 90 minutes of raw flux.
+
+Reading: not overfitting, not a shortage of data of this kind, not tree capacity. What is left is information: the X-ray
+record says that the Sun is active, not which active region is about to flare. This is consistent with the null results for
+the SHARP disk summaries, the daily sunspot-region features and the later training split; it is not proof, because the
+SHARP features were disk-level summaries (maxima and sums over regions) and a per-region model was not tried.
+
+Not tested: the network's own capacity (width, dropout, window length) and its learning curve, which need retraining
+(`scripts/challenger_6h.py`, hours). Given that the network adds nothing on top of the trees, a better network is the
+lever with the smallest expected effect on the stack.
