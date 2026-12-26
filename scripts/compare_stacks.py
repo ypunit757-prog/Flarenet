@@ -36,7 +36,7 @@ def _f(v, d=3) -> str:
     return "n/a" if v is None or v != v else f"{v:.{d}f}"
 
 
-def render(results: dict, cur: Path, cand: Path, primary: str) -> str:
+def render(results: dict, cur: Path, cand: Path, primary: str, alpha: float = 0.05) -> str:
     L = [
         "# Candidate stack against the current stack",
         "",
@@ -51,7 +51,7 @@ def render(results: dict, cur: Path, cand: Path, primary: str) -> str:
             L += [f"Not compared: {res}", ""]
             continue
         L += [f"{res['windows']} windows scored by both.", "",
-              "| metric | current | candidate | candidate - current | 95% interval |",
+              f"| metric | current | candidate | candidate - current | {100 * (1 - alpha):g}% interval |",
               "|---|---|---|---|---|"]  # fmt: skip
         for m in METRICS:
             if m in res:
@@ -71,12 +71,17 @@ def main(argv=None) -> int:
     ap.add_argument("--datasets", nargs="+", default=["goes18_test", "goes16_all"],
                     help="the first decides, the others are consistency checks")  # fmt: skip
     ap.add_argument("--bootstrap", type=int, default=1000)
+    ap.add_argument("--alpha", type=float, default=0.05,
+                    help="1 - confidence level of the intervals. 0.05 for one candidate; divide by the number of "
+                         "candidates scored on the same data (scripts/try_recent_split.sh uses 0.025)")  # fmt: skip
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", type=Path, help="default: <candidate>/compare_vs_current")
     a = ap.parse_args(argv)
 
-    results = {d: compare(a.current, a.candidate, a.bootstrap, 0.05, a.seed, d) for d in a.datasets}
-    text = render(results, a.current, a.candidate, a.datasets[0])
+    results = {
+        d: compare(a.current, a.candidate, a.bootstrap, a.alpha, a.seed, d) for d in a.datasets
+    }
+    text = render(results, a.current, a.candidate, a.datasets[0], a.alpha)
     print(text)
     out = a.out or a.candidate / "compare_vs_current"
     out.with_suffix(".md").write_text(text)

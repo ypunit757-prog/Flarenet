@@ -653,3 +653,35 @@ def test_a_piece_that_keeps_failing_fails_the_month_and_nothing_is_written(tmp_p
     assert (
         max(len(line) for line in caplog.text.splitlines()) < 600
     )  # the server's whole SQL statement is not logged
+
+
+# ---------------------------------------------------------------------------------------------------- recent-era challenger
+def test_recent_split_config_differs_from_the_live_config_only_in_the_split_and_the_name():
+    from flarenet.core.config import load_config
+
+    root = Path(__file__).resolve().parents[1] / "configs"
+    live, new = (
+        load_config(root / "noaa_all_chrono.yaml"),
+        load_config(root / "noaa_all_chrono_recent.yaml"),
+    )
+    assert (live.data.train_frac, live.data.val_frac) == (0.78, 0.12)
+    assert (new.data.train_frac, new.data.val_frac) == (0.90, 0.06) and new.data.split == "chrono"
+    assert new.run_name == "goes_all_chrono_recent" and new.run_name != live.run_name
+    a, b = live.to_dict(), new.to_dict()
+    for cfg in (a, b):
+        cfg.pop("run_name")
+        cfg["data"].pop("train_frac")
+        cfg["data"].pop("val_frac")
+    assert a == b  # nothing else changed: the comparison is about the split and nothing more
+
+
+def test_compare_stacks_labels_the_interval_with_its_confidence_level(tmp_path, capsys):
+    t, y, z = _scores(600)
+    cur = _run_dir(tmp_path, "cur", 1 / (1 + np.exp(-z)), y, t)
+    cand = _run_dir(tmp_path, "cand", 1 / (1 + np.exp(-z)), y, t)
+    compare_stacks.main(
+        [str(cur), str(cand), "--datasets", "goes18_test", "--bootstrap", "50", "--alpha", "0.025"]
+    )
+    assert "97.5% interval" in capsys.readouterr().out
+    compare_stacks.main([str(cur), str(cand), "--datasets", "goes18_test", "--bootstrap", "50"])
+    assert "95% interval" in capsys.readouterr().out

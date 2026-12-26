@@ -1,0 +1,48 @@
+# configs/noaa_all_chrono.yaml with the recent, high-activity years moved into training.  CHALLENGER, never the live model.
+#   bash scripts/try_recent_split.sh
+#
+# Why: the live model was trained on the earliest 78 % of GOES-16 (2017-03 to 2023-06), years of low activity. Windows
+# followed by an M/X flare are 3.9 % of that training set (2,070 of 53,200), against 13 % on GOES-18 (2025-04 to 2026-09)
+# and 33 % in the last part of GOES-16 (2024-06 to 2025-04). The network and the trees learned mostly from a Sun that no
+# longer looks like the one they forecast. A later split puts the year 2023-06 to 2024-06, which the live model used only
+# for calibration, into training, and leaves 6 months (2024-06 to 2024-12, the activity peak) for calibration, stacking
+# weights and alert thresholds.
+#
+# What differs from noaa_all_chrono.yaml (nothing else):
+#   run_name, data.train_frac 0.78 -> 0.90, data.val_frac 0.12 -> 0.06.
+#   train 2017-03-01 .. 2024-06-15   validation 2024-06-15 .. 2024-12-09   test 2024-12-09 .. 2025-04-07 (weak check)
+# The decision is made on goes18_test, which neither model has seen, with the same paired test as every other
+# candidate. The "goes16_all" rows of this run are NOT comparable with those of noaa_all_chrono (different periods).
+seed: 42
+run_name: goes_all_chrono_recent
+data:
+  max_missing_frac: 0.25
+  split: chrono
+  train_frac: 0.90
+  val_frac: 0.06
+training:
+  epochs: 40
+  device: auto
+  calibrate: platt
+  threshold_smooth: 2
+  sensitive_pod: 0.90
+  strict_far: 0.50
+sources:
+  - name: goes16_all
+    kind: nasa_goes_ncei
+    role: train
+    params:
+      satellite: 16
+      start: 2017-03-01
+      end: 2025-04-07
+      max_missing_days: 120
+      workers: 4
+  - name: goes18_test
+    kind: nasa_goes_ncei
+    role: eval
+    params:
+      satellite: 18
+      start: 2025-04-08
+      end: 2026-09-30
+      max_missing_days: 30
+      workers: 4
