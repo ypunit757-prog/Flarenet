@@ -253,3 +253,75 @@ How likely is a win? Unknown. The one big gain so far came from new information 
 tuning; tuning and averaging typically move AUC by less, and a gain of about 0.01 is about what the paired test can just
 resolve. A "keep the live model" result is the expected, honest outcome if nothing helps. The route the literature
 suggests for a large further gain is a new input (SDO/HMI magnetograms), which is a separate data project.
+
+## Review of the previous training (2026-12-26): the largest mismatch is the era
+
+The live network and trees were trained on the earliest 78 % of GOES-16 (2017-03 to 2023-06). That choice is right for
+honest validation (see `configs/noaa_all_chrono.yaml`), but it has a cost that the earlier runs show without naming:
+
+| data | windows | followed by an M/X flare |
+|---|---|---|
+| training part of GOES-16 (2017-03 to 2023-06) | 53,200 | 2,070 (3.9 %) |
+| later part of GOES-16 (2024-06 to 2025-04) | 6,878 | 2,257 (32.8 %) |
+| GOES-18 (2025-04 to 2026-09), the decision set | 12,668 | 1,646 (13.0 %) |
+
+The later GOES-16 part alone holds more flare windows than the whole training set. Calibration, stacking weights and
+alert thresholds are refitted on a later validation year, which repairs the base rate but not what the network and the
+trees learned: they saw few flares, mostly from a quiet Sun. The same limit applies to every candidate tried so far (the
+SHARP experiment included).
+
+Other findings of the review, none acted on:
+
+- One network (`ensemble_size` 1) over a 90-minute window carries 21 % of the stack weight; the trees, which see three
+  days, carry 79 %. Averaging seeds and tuning are already automated in `scripts/challenger_6h.py` (many hours).
+- Loss (focal, positives oversampled 3x, label smoothing), chronological split with gap, Platt calibration on validation
+  and thresholds from validation are sound; no change is justified by the numbers available.
+
+**Candidate:** the same network and tree model with a later split (`configs/noaa_all_chrono_recent.yaml`: train 2017-03
+to 2024-06, validate 2024-06 to 2024-12, 4 months of GOES-16 left as a weak check). One change, one run:
+
+```bash
+caffeinate -i bash scripts/try_recent_split.sh
+```
+
+It trains a new network and fits the stack under `runs/`, then compares its final forecast with the live one on the same
+GOES-18 windows. The rule is fixed in advance: better only if the AUC interval of the difference is entirely above zero and
+the Brier interval's upper end is at or below zero, at alpha 0.025 (two candidates have been scored on GOES-18 since the
+live stack was chosen). Nothing is installed. A win would still need a decision about the forward test, which assumes one
+frozen model: promoting a new model restarts it.
+
+### Result of the recent-split candidate (2026-12-26): no established difference, live model kept
+
+Run on the author's Mac with `scripts/try_recent_split.sh` (network 186 s, whole script about five minutes). The new
+training set held 61,465 windows with 3,914 positives (6.4 %, against 3.9 % before); the validation year was a
+high-activity one (37.1 % of windows followed by an M/X flare).
+
+Paired comparison on the same GOES-18 windows (12,668 windows, 1,646 positive; 97.5 % block-bootstrap intervals):
+
+| metric | live stack | candidate | candidate - live | 97.5 % interval |
+|---|---|---|---|---|
+| AUC | 0.831 | 0.829 | -0.0027 | -0.0068 to 0.0009 |
+| Brier | 0.086 | 0.086 | +0.0001 | -0.0009 to 0.0010 |
+| TSS | 0.489 | 0.342 | -0.148 | -0.216 to -0.088 |
+| POD | 0.640 | 0.392 | -0.248 | -0.315 to -0.184 |
+| FAR | 0.611 | 0.463 | -0.149 | -0.208 to -0.093 |
+
+Verdict under the rule fixed beforehand (AUC and Brier only): **no established difference**. Nothing was installed and
+`models/` was not touched. The consistency check on the 2,741 windows both models had never seen (GOES-16, 2024-12 to
+2025-04) says the same: AUC +0.0046 (-0.0007 to 0.0103). It is four months long and its intervals are wide, so it can
+neither support nor contradict more than that. The candidate network alone scores 0.813 AUC on GOES-18, against 0.810
+documented for the live network.
+
+How to read the TSS, POD and FAR rows: they are not part of the decision rule and they are not a ranking difference. AUC
+and Brier are equal, which says the two models order windows and state probabilities equally well. The alert threshold
+of each model is fitted on its own validation year, and the candidate's year had a base rate of 37 % against 13 % on
+GOES-18, which moves the threshold up and trades POD for FAR. That explanation fits the numbers, but it was not tested
+separately. The practical point stands either way: a TSS gap between two models can come from the threshold alone, so
+AUC and Brier are the fair comparison, and the threshold of a deployed model depends on the era it was fitted in.
+
+What this changes in the review above: the era mismatch was a plausible cause and it does not limit ranking skill.
+Together with the SHARP result and the daily SRS result, three different attempts to add information or fix the
+training distribution left AUC at about 0.83 on GOES-18. That is consistent with a ceiling for this input, not proof of
+one. Untried and still available: seed averaging through `scripts/challenger_6h.py` (hours; it would be the third
+candidate scored on GOES-18, so alpha 0.05 / 3 ≈ 0.017). GOES-18 has now informed three decisions, so each further
+candidate is judged on data that has already been used; the forward test is the only clean evaluation left.
