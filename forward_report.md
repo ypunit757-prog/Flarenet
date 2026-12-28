@@ -2,7 +2,7 @@
 
 **Too early to read: need at least 120 resolved days with at least 30 flare days; have 53 and 6.**
 
-- Forecast days logged: 65; resolved (outcome known): 53; unresolved: 1; written up to 6 h after their day began (counted): 39; written later than that (excluded): 11; calendar days with no forecast logged: 0.
+- Forecast days logged: 66; resolved (outcome known): 53; unresolved: 2; written up to 6 h after their day began (counted): 39; written later than that (excluded): 11; calendar days with no forecast logged: 0.
 - Model fingerprints in the log: 2e0f2e52aa.
 - Period: 2026-10-25 to 2026-12-27; flare days: 6.
 
