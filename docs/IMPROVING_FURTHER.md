@@ -425,3 +425,103 @@ Brier (-0.004); the tree model alone is no better on AUC and worse on TSS (-0.03
   result says this XGBoost setting is weaker, not that XGBoost cannot do better.
 - Thirty intervals are reported in total, so one or two borderline readings are expected by chance; the Random Forest AUC
   gain (lower end 0.001) is the one to treat with most caution.
+
+## Next input to try: per-region magnetic data (2026-12-26)
+
+The 6-hour network reads only the two GOES X-ray bands (12 channels engineered from them) and the tree model adds flare
+history. Two other inputs have been tried and added nothing measurable: SHARP magnetic keywords summarised over the whole
+disk, and the daily NOAA sunspot-region summary. The systems that report the highest skill (Deep Flare Net, SolarFlareNet,
+MAG4) do something else: they model one active region at a time, with that region's magnetic history as input and "this
+region produced an M/X flare in the next hours" as the label, then combine the regions into a full-disk probability.
+
+That design needs every flare tied to a region. `scripts/region_check.py` measures whether the public files allow it:
+NOAA's XRS flare report lists the NOAA region number SWPC assigned to each flare, and every cached SHARP record carries the
+NOAA number of the patch it tracks. The script counts the M/X flares that have a region number and a magnetic record of
+that region at least 3 hours before the peak, and writes `runs/region_check/flares_linked.csv`. It trains nothing. Its
+rule of thumb, fixed before any real number was seen: at least 60 % of M/X flares tied to a region, or a region-level
+model would have too few labels. Whether a region-level model then beats the live stack is a separate test, judged with
+the same paired rule as every other candidate.
+
+### Result of the label check (2026-12-27)
+
+On the real files: 2,192 M/X flares between 2017-03 and 2026-09 (110 of class X). 89 % carry a region number, and 71 % (1,558)
+are tied to a SHARP record of their region at least 3 hours earlier (1,263 of them within 70 degrees of the central
+meridian). The 60 % rule is met. Labels are not spread evenly: the NOAA report gives region numbers for almost no flares
+before 2021 (3 of 64 in 2017), so region-level training data is the years 2021 to mid-2023 (about 290 labelled flares);
+validation (2023-06 to 2024-06) and the later periods have many more.
+
+## Region-level challenger: `scripts/region_model.py` (2026-12-30)
+
+Built because the label check passed, not because it is expected to win. The training set is small (about 290 labelled flares),
+the full-disk models already contain recent flare history, and two earlier magnetic inputs gave nothing. A null result is a
+likely outcome and is a result.
+
+**What it does.** One row per active region and hour: the region's 18 SHARP parameters at the newest record at least 3 hours
+old, the 24-hour change of five of them, distance from the central meridian and from the equator, the region's age since it
+was first tracked, and the region's own flare history (C flares in 24 h, M/X in 24 h and 72 h, hours since its last flare of
+C class or above, using only flares whose peak is at least 15 minutes before the forecast). Label: a flare of M/X class from the
+same NOAA region (numbers matched modulo 10000) peaks in the next 6 hours. A small, strongly regularised tree ensemble (depth 3,
+200 rounds at rate 0.05, at least 200 rows per leaf, nothing tuned) is fitted on regions from 2021-01-01 to the start of the
+validation period. For each hour the region probabilities become one disk probability, `1 - prod(1 - p_region)`. That is blended
+with the live stack's probability by a logistic regression on the two logits, fitted on the validation windows only (the same
+windows that fit the live stack's weights). If either weight is not positive the region model is dropped and the answer is
+"keep the live model". A window with no SHARP record younger than 6 hours keeps the live probability unchanged.
+
+**What it will not tell you.** Flares without a region number (11 %) and flares of regions that cannot be tied to a SHARP
+patch (another 18 %) label no region, so the region-level base rate is understated. The blend absorbs that in its intercept
+and scale, but it means the disk probability alone is not a calibrated forecast: only the blend is judged.
+
+**How to read the result.** The script prints region-level AUC (training in-sample, validation period, later periods), the AUC of
+the disk probability alone, and the blend. The decision comes from `scripts/compare_stacks.py` with the usual rule
+(AUC interval of candidate minus live entirely above zero and Brier upper end at or below zero), at alpha 0.0167 because this is
+the third candidate scored on GOES-18. A win there still needs your decision: promoting it restarts the forward test.
+The script stops with an error, writing nothing, if the live stack does not reproduce the predictions saved in its run folder.
+
+```
+uv run python scripts/region_model.py -c configs/noaa_all_chrono.yaml
+uv run python scripts/compare_stacks.py runs/goes_all_chrono_gbm_live runs/goes_all_chrono_region --alpha 0.0167
+```
+
+Writes only `runs/goes_all_chrono_region/`. `models/` is not touched.
+
+### Result of the region-level challenger (run 2026-12-30)
+
+Run on the real files: 698,545 region-hour rows, 207,880 of them in the training period (1,573 labelled positive), the live
+stack reproduced its own saved predictions (the safety check passed), 8,225 of 8,258 validation windows and 12,621 of
+12,668 GOES-18 windows had a recent SHARP record. Blend fitted on validation: 0.815 x logit(live) + 0.246 x logit(disk
+probability) + 0.212, so the region model got 23 % of the weight.
+
+Paired comparison with the live stack (`compare_stacks.py`, alpha 0.0167, 98.33 % intervals, candidate minus live):
+
+| dataset | metric | live | candidate | difference [interval] |
+|---|---|---|---|---|
+| GOES-18 (decision) | AUC | 0.831 | 0.834 | +0.0025 [-0.0021, +0.0071] |
+| | Brier | 0.086 | 0.086 | -0.0006 [-0.0015, +0.0004] |
+| | TSS | 0.489 | 0.504 | +0.015 [-0.005, +0.036] |
+| | POD | 0.640 | 0.665 | +0.026 [+0.003, +0.047] |
+| later GOES-16 (check) | AUC | 0.759 | 0.760 | +0.0011 [-0.0069, +0.0088] |
+
+**Verdict: no established difference on either dataset. The live model stays; the forward test is untouched.**
+
+How to read it, without more than the numbers allow:
+
+- **The direction is positive everywhere and never distinguishable from zero.** AUC moves +0.001 to +0.003 on two held-out
+  periods (and +0.005 on validation, where the three blend numbers were fitted). The rule needs the whole AUC interval above
+  zero; the lower end is -0.002 on GOES-18. This is not a gain, and it is not evidence of one.
+- **POD is the only interval that excludes zero** (+0.003 to +0.047). It is one of ten metric readings, it depends on a threshold
+  chosen on validation, it is not part of the rule, and the matching TSS and FAR intervals include zero. It is not trusted.
+- **The region model is a real forecaster on its own, but not an independent one.** Its disk probability alone scores AUC 0.740
+  on validation, 0.703 on the later GOES-16 part and 0.798 on GOES-18, against 0.777 / 0.759 / 0.831 for the live stack. It also
+  uses each region's own flare history (from the same flare record the full-disk models' inputs come from), so this does not show
+  how much the magnetic measurements themselves contribute; that needs a magnetic-only run, which has not been done.
+- **Region-level AUC of 0.95 to 0.98 is not comparable with the window AUCs above.** Most rows are small or unnumbered patches that
+  never flare, which is an easy contrast. In-sample 0.981 against 0.975 on validation shows no sign of overfitting.
+- **Four different changes have now given no established gain on GOES-18**: disk-level SHARP summaries (AUC -0.003), the daily
+  NOAA sunspot summary (no gain), a more recent training split (-0.003) and per-region magnetic data (+0.003). Together with the diagnostic (not overfitting,
+  not the training era, not too little tree capacity), the evidence is that, with public hourly inputs and these model families,
+  the 6-hour forecast sits close to its information limit. That is a statement about what was tried, not a proof.
+
+Left untried, with honest odds: training the region model on 2021 to mid-2024 (two to three times as many labelled flares) with
+out-of-fold predictions for the blend; it would be the fourth candidate on GOES-18 (alpha 0.0125) and the gain it would need is
+larger than anything seen so far. Region image inputs (HMI/AIA cut-outs) are a different project in size. The forward test
+(about mid-2027) remains the only comparison that no earlier choice has touched.
