@@ -116,6 +116,11 @@ class SplitStage(Stage):
             if spec.role == "eval":
                 evals[name] = ws
                 continue
+            if spec.train_only:  # more training data from another period or instrument; validation and test stay as before
+                train.append(ws)
+                weights[name] = spec.weight
+                log.info("[%s] train only: %d windows, none held out", name, len(ws))
+                continue
             if d.split == "chrono":
                 gap = d.window_min - 1 + d.horizon_min
                 parts = chrono_split(ws, d.train_frac, d.val_frac, gap)

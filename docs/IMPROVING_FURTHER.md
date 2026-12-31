@@ -525,3 +525,148 @@ Left untried, with honest odds: training the region model on 2021 to mid-2024 (t
 out-of-fold predictions for the blend; it would be the fourth candidate on GOES-18 (alpha 0.0125) and the gain it would need is
 larger than anything seen so far. Region image inputs (HMI/AIA cut-outs) are a different project in size. The forward test
 (about mid-2027) remains the only comparison that no earlier choice has touched.
+
+## More training history: `scripts/legacy_check.py` and `scripts/try_more_data.sh` (2026-12-31)
+
+**The question.** "If other systems score higher because they train on more data, train on more data." What is known, and what
+is not:
+
+- The other systems' headline scores (TSS 0.74 to 0.84) are not comparable with this project's: different horizons, region-level
+  tasks and, where stated, random or cross-validated splits. This project shows what such splits do to its own numbers:
+  block-split validation TSS 0.78 against 0.44 on GOES-18 (`docs/CHRONO_CALIBRATION.md`). So a gap in published scores is not
+  evidence of a gap caused by data.
+- More of the same data helps less and less: the tree model's learning curve on GOES-18 is AUC 0.813 / 0.826 / 0.830 / 0.832
+  at 25 / 50 / 75 / 100 % of the training windows. Reading one more doubling off that curve gives roughly +0.003 AUC (an
+  extrapolation, not a measurement), which is below what GOES-18 can resolve (the AUC interval of a paired difference is about
+  +-0.005 wide).
+- But there is history that was never used: the live model starts with GOES-16 in 2017. NOAA publishes reprocessed GOES 8-15
+  X-ray data (1995 to 2020) in the same two channels. GOES-15 alone adds about 6 years of solar cycle 24 (2011 to 2017-02)
+  before the live training period starts. That tests the hypothesis directly: same network, same tree model, same validation and
+  held-out periods, only more flare examples.
+
+**What had to be checked first, and why there is a measuring step.** NOAA's science-quality GOES 8-15 data have the old SWPC
+scaling factors removed, so the long channel (XRS-B, the one flare classes are defined on) is on the same scale as GOES-R. The
+short channel (XRS-A) is not: NOAA's own documents disagree about how far GOES-15 reads below GOES-16 (a ratio of 1.34 in one
+readme, 1.41 in another, and 1/0.777 = 1.29 in a third place), and say the cause is unknown. The network's inputs include
+hardness (short over long channel) and the short channel itself, so an uncorrected 30 to 40 % offset would be a systematic
+difference between the old and the new training years. `legacy_check.py` therefore measures the factor of each channel on days
+both satellites flew (14 days from 2017-09-01, which hold the strong September 2017 flares), in four flux bins, and refuses to
+continue if one factor is not enough (bin medians more than 15 % apart), if the long channel is off by more than 25 %, or if
+too few active minutes matched. The NCEI source will not even start for a GOES 8-15 satellite without `soft_scale` and
+`hard_scale` set.
+
+**What it does, in order.** (1) Finds the file layout of the GOES-15 archive and the daily file names (they are not those of
+GOES-R and could not be checked from the build machine, which is why this step is run on your Mac first). (2) Checks that files
+exist at the start, middle and end of 2011-2017. (3) Measures the two scale factors. (4) Prints the number of M/X flares per
+year from the flare report, and in the extra period against the live training period. (5) Only if everything passed, writes
+`runs/legacy_check/noaa_all_chrono_more.yaml` with the measured layout and factors filled into
+`configs/noaa_all_chrono_more.yaml`.
+
+**What the challenger changes.** One source is added, `goes15_more`, with `train_only: true`: all of its windows train, none
+goes to validation or test. Validation (which fits the calibration, the stacking weights and the alert threshold) and both
+held-out periods stay exactly the live model's windows, so the comparison is paired on identical windows. Training uses about
+twice the windows. `try_more_data.sh` trains the network, fits the tree model and stack with `gbm_6h.py --live-compatible`, and
+runs `compare_stacks.py` at alpha 0.0125 (the fourth candidate scored on GOES-18).
+
+**Honest odds.** Expect a small effect: the curve above says so. A different solar cycle could add more than volume alone
+(different flare mix), or could hurt (another instrument, another era; the recent-split test already showed that era is not what
+limits ranking). Either way the result answers the question about data directly. Not tried: GOES 8-14 and the 1995-2010 years
+(solar cycle 23, many more large flares), because their short-channel calibration is unknown and GOES-15 is the one satellite
+that can be calibrated against GOES-16 on years of overlap. If GOES-15 shows a clear trend, they are the next step.
+
+Writes only `runs/` and `data/downloads/goes15_xrs/` (about 2,100 daily files, a few hundred MB). `models/` is not touched.
+
+### Result of `legacy_check.py` on the real archive (run 2026-12-31)
+
+- **Layout.** NCEI keeps the GOES-15 science-quality 1-minute files as `goes15/xrsf-l2-avg1m_science/{year}/{month}/sci_xrsf-l2-avg1m_g15_dYYYYMMDD_v2-2-1.nc`
+  (one file a day, version 2-2-1). Files were found at the start (2011-01-01), middle (2014-05-12) and end (2017-02-06) of the
+  period.
+- **More flares.** The NOAA flare report counts 1,190 M/X flares in 2011-01-01 to 2017-02-06 against 508 in the live training
+  period (2017-03-01 to 2023-06-26): 2.3 times as many. Per year: 198 (2011), 204, 174, 384 (2014), 201, 28 (2016).
+- **Long channel (XRS-B).** GOES-16 / GOES-15 is 1.085, 1.074 and 1.078 in the A/B, C and M/X flux bins (10th-90th percentile
+  1.06-1.09 in the C and M/X bins): a constant factor of about 1.08 at flare levels, not the "no discrepancy" some NOAA text
+  implies. At quiet Sun (below 1e-7) it is 1.45 with a wide spread, i.e. an additive offset between the two instruments.
+- **Short channel (XRS-A).** The ratio is 8.0 at quiet Sun, 2.95, 1.56, and 1.39 in M/X flares. A constant multiple would give the
+  same number in every bin; this is a multiple of about 1.3 to 1.4 plus an offset, so no single factor can put GOES-15 on the
+  GOES-16 scale, and the offset's size could differ between 2011 and 2017 where there is no overlap to measure it. The check
+  refused ("differs by 112 % between flux bins") and nothing was trained: the guard did its job.
+- **Decision.** GOES-15 is trained on the **long channel only** (`drop_hard: true`): the hard channel of those years is replaced
+  by a copy of the soft one, exactly as the pipeline already does for an instrument without a hard channel (the hardness inputs are
+  then constant for those windows). The long channel is multiplied by the measured factor (1.076 in the run that wrote the
+  config; the bin medians are 1.07 to 1.09). This tests whether more flare examples
+  help through the information that matters most, without assuming a calibration that the data do not support. It is a weaker
+  test of "more data" than a perfectly calibrated two-channel set would be, and says nothing about the short channel's value.
+  Re-run with `legacy_check.py --short-channel scale` to ask for one short-channel factor instead; it is refused unless the
+  measurement supports it.
+- **A limit to keep in mind.** A single factor on the long channel fixes flare levels; the quiet-Sun offset (1.45) is not
+  corrected, so the quietest minutes of 2011-2016 sit a little differently from GOES-16's. Cycle 24 backgrounds were mostly higher than
+  the 2017-2019 minimum, so little of the training data is affected.
+
+### Result of the GOES-15 more-history challenger (run 2026-12-31)
+
+`legacy_check.py` printed READY (long channel factor 1.076, short channel left out) and `try_more_data.sh` ran start to finish
+in about 30 minutes on the Mac: 20 minutes downloading GOES-15 files, 4.4 minutes for the network (19 epochs, early stopping),
+about 3 minutes for the tree model and the stack. Nothing in `models/` was written.
+
+What went into training:
+
+- 2,229 GOES-15 days requested (2011-01-01 to 2017-02-06). 60 of them (2.7 %) are not in the archive, mostly three gaps of about
+  two weeks (November 2012, late May to early June 2015, May 2016). Soft-channel coverage of the minutes that exist: 95.4 %.
+- 50,612 GOES-15 windows, 10.0 % followed by an M/X flare, all used for training only. Training went from 53,200 to 103,812
+  windows and from 2,070 to 7,133 flare-positive windows (3.4 times as many). Validation (8,258 windows) and both held-out
+  periods are the live model's windows, unchanged.
+
+Paired comparison with the live stack (`compare_stacks.py`, alpha 0.0125, 98.75 % intervals, candidate minus live):
+
+| dataset | metric | live | candidate | difference [interval] |
+|---|---|---|---|---|
+| GOES-18 (decision) | AUC | 0.831 | 0.831 | +0.0001 [-0.0060, +0.0060] |
+| | Brier | 0.086 | 0.086 | -0.0001 [-0.0012, +0.0011] |
+| | TSS | 0.489 | 0.495 | +0.0051 [-0.0123, +0.0242] |
+| | POD | 0.640 | 0.666 | +0.0261 [+0.0097, +0.0435] |
+| | FAR | 0.611 | 0.633 | +0.0214 [+0.0064, +0.0366] |
+| later GOES-16 (check) | AUC | 0.759 | 0.757 | -0.0021 [-0.0097, +0.0071] |
+| | Brier | 0.180 | 0.180 | +0.0007 [-0.0020, +0.0032] |
+| | TSS | 0.315 | 0.295 | -0.0195 [-0.0430, +0.0091] |
+| | POD | 0.875 | 0.900 | +0.0257 [+0.0072, +0.0511] |
+| | FAR | 0.567 | 0.579 | +0.0119 [+0.0027, +0.0216] |
+
+**Verdict: no established difference on either dataset. The live model stays; the forward test is untouched.**
+
+How to read it, without more than the numbers allow:
+
+- **More examples of this kind did not help the stack.** The AUC difference is +0.0001 and its interval is about +-0.006 wide.
+  That excludes a gain larger than about +0.006 AUC. It does not separate zero from the +0.003 that the learning curve
+  suggested for one more doubling, so the run neither confirms nor contradicts that extrapolation; it says that there is no large
+  gain to be had from this history.
+- **The parts moved differently.** On GOES-18 the network alone went from 0.810 to 0.819 AUC and the tree model from 0.832 to
+  0.831; the stack stayed at 0.831. The network's share of the stack rose (0.31 against 0.24 for the live stack; trees 69 % against 75 %)
+  but the trees still carry most of it. The network figures are one training run each with no paired interval computed, so a gain of 0.009 is
+  not established and seed-to-seed variation cannot be excluded. It fits the earlier finding that the network adds little on top
+  of the trees, and that the trees have stopped learning from more data.
+- **POD and FAR both rose, on both datasets, with AUC and Brier unchanged.** That is the alert threshold sitting at a different
+  point on the same curve (it is fixed on validation, whose flare rate differs from both test periods), not better ranking.
+  Neither interval is evidence of skill: the TSS interval includes zero, and neither metric is part of the rule.
+- **Limits of this test.** (1) The short channel was left out, so for the 2011-2017 windows the hardness inputs are constant; this
+  tests more flare examples on the long channel, not a fully calibrated two-channel record. (2) The quiet-Sun offset of the long
+  channel (1.45) is not corrected. (3) One training run per model. These could hide a small gain; none of them can explain the
+  absence of a large one, because the learning curve measured on clean two-channel data was already flat (0.830 to 0.832 over the
+  last 25 % of the training windows).
+- **Five different changes have now given no established gain on GOES-18** (four of them scored under the alpha-corrected rule):
+
+  | change | AUC difference to live on GOES-18 |
+  |---|---|
+  | disk-level SHARP summaries | -0.0029 |
+  | daily NOAA sunspot-region summary | no gain |
+  | more recent training split | -0.0027 |
+  | per-region magnetic model, blended | +0.0025 [-0.0021, +0.0071] |
+  | 2.3 times as many flares from GOES-15 (long channel only) | +0.0001 [-0.0060, +0.0060] |
+
+  Together with the diagnostic (not overfitting, not the training era, not tree capacity, learning curve flattening), the evidence
+  is that with public hourly inputs and these model families the 6-hour forecast sits close to its information limit. That is a
+  statement about what was tried, not a proof, and it does not say that no other input could help.
+
+**Decision.** GOES 8-14 and the 1995-2010 years (solar cycle 23) were to be tried only if GOES-15 showed a clear trend. It shows
+none, and those satellites' short channels cannot be calibrated against GOES-16, so they are not pursued. The live model, the
+frozen files in `models/` and the forward test stay as they are. The comparison folder is
+`runs/goes_all_chrono_more_gbm_live/` (`compare_vs_current.md` and `.json`); it is not committed.

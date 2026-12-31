@@ -1,0 +1,67 @@
+# configs/noaa_all_chrono.yaml with GOES-15 (2011-01 to 2017-02, solar cycle 24) added as TRAINING-ONLY data.  CHALLENGER, never the live model.
+#   uv run python scripts/legacy_check.py          # measures the layout and the GOES-15 -> GOES-16 scale factors, writes the filled-in config
+#   caffeinate -i bash scripts/try_more_data.sh    # trains and compares with the live model
+#
+# Why: the live model trains on 53,200 windows of 2017-03 to 2023-06 (2,070 of them followed by an M/X flare). Other published
+# systems use far more history. This tests whether more flare examples help, with everything else unchanged.
+#
+# What differs from noaa_all_chrono.yaml: run_name, and one extra source, goes15_more:
+#   role train + train_only   every GOES-15 window trains; none goes to validation or test (so the validation period that fits
+#                             the calibration, the stacking weights and the alert thresholds, and both held-out periods, are the
+#                             very same windows as for the live model and the comparison is paired on identical windows)
+#   soft_scale / hard_scale   multipliers that put GOES-15 on the GOES-16 scale. They are null here ON PURPOSE (the source refuses
+#                             to run without them): scripts/legacy_check.py measures them on days both satellites flew and writes
+#                             runs/legacy_check/noaa_all_chrono_more.yaml, which is the file to train with, not this one.
+#   drop_hard                 set to true by that script when the short channel is not a constant multiple of GOES-16's (measured:
+#                             it is not); GOES-15 is then trained on the long channel only, like an instrument without a hard channel.
+#   base_url                  likewise filled in from the layout that script finds.
+# The decision is made on goes18_test with the same paired test as every other candidate, at alpha 0.0125 (four candidates
+# have now been scored on GOES-18 since the live stack was chosen).
+seed: 42
+run_name: goes_all_chrono_more
+data:
+  max_missing_frac: 0.25
+  split: chrono
+  train_frac: 0.78
+  val_frac: 0.12
+training:
+  epochs: 40
+  device: auto
+  calibrate: platt
+  threshold_smooth: 2
+  sensitive_pod: 0.90
+  strict_far: 0.50
+sources:
+  - name: goes15_more
+    kind: nasa_goes_ncei
+    role: train
+    train_only: true
+    params:
+      satellite: 15
+      start: 2011-01-01
+      end: 2017-02-06
+      local_dir: data/downloads/goes15_xrs
+      base_url: https://www.ncei.noaa.gov/data/goes-space-environment-monitor/access/science/xrs/goes{sat}/xrsf-l2-avg1m_science/{yyyy}/{mm}/
+      soft_scale: null
+      hard_scale: null
+      drop_hard: false
+      max_missing_days: 500
+      workers: 4
+  - name: goes16_all
+    kind: nasa_goes_ncei
+    role: train
+    params:
+      satellite: 16
+      start: 2017-03-01
+      end: 2025-04-07
+      max_missing_days: 120
+      workers: 4
+  - name: goes18_test
+    kind: nasa_goes_ncei
+    role: eval
+    params:
+      satellite: 18
+      start: 2025-04-08
+      end: 2026-09-30
+      max_missing_days: 30
+      workers: 4

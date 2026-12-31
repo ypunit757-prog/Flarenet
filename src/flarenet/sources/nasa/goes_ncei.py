@@ -59,6 +59,15 @@ class GoesNceiSource(DataSource):
         timeout_s: float = 120.0
         retries: int = 4
         workers: int = 4  # parallel downloads (the NCEI server is slow, so this helps a lot)
+        # Multipliers that put this satellite on the GOES-16 scale (flux * scale). Unset means 1.0 for GOES-R; for GOES 8-15 they
+        # must be given: NOAA's own readmes disagree about the GOES-15 XRS-A (short channel) level relative to GOES-16 (by
+        # about 30-40 %), so measure it on the overlap years with scripts/legacy_check.py rather than assume it.
+        soft_scale: float | None = None  # XRS-B, 0.1-0.8 nm
+        hard_scale: float | None = None  # XRS-A, 0.05-0.4 nm
+        # Leave the short channel out: the series then has only the long channel and the hard channel is substituted by it
+        # downstream, exactly as for an instrument that has none. For satellites whose short channel is not a constant multiple of
+        # GOES-16's (GOES-15: the ratio runs from 8 at quiet Sun to 1.4 in M/X flares), where no single hard_scale is right.
+        drop_hard: bool = False
 
     default_labeler = "goes_events"
     label_kind = "GOES-calibrated classes from NOAA-style event detection on the 0.1-0.8 nm flux"
@@ -107,6 +116,16 @@ class GoesNceiSource(DataSource):
             raise SourceUnavailable(
                 f"[{self.name}] params.start and params.end (YYYY-MM-DD) required"
             )
+        if p.satellite <= 15 and (
+            p.soft_scale is None or (p.hard_scale is None and not p.drop_hard)
+        ):
+            raise SourceUnavailable(
+                f"[{self.name}] GOES-{p.satellite} is not on the GOES-R scale: set params.soft_scale and either params.hard_scale or "
+                "params.drop_hard (measure them with scripts/legacy_check.py; configs/noaa_all_chrono_more.yaml is filled in by "
+                "that script, and the filled-in copy is the one to train with)"
+            )
+        soft_scale = 1.0 if p.soft_scale is None else float(p.soft_scale)
+        hard_scale = 1.0 if p.hard_scale is None else float(p.hard_scale)
         t_parts, s_parts, h_parts, missing = [], [], [], []
         days = day_range(p.start, p.end)
         listings: dict = {}
@@ -150,8 +169,9 @@ class GoesNceiSource(DataSource):
                 continue
             t, soft, hard = read_goes_xrs_netcdf(f, p.use_quality_flags)
             t_parts.append(t)
-            s_parts.append(soft)
-            h_parts.append(hard if hard is not None else np.full_like(soft, np.nan))
+            s_parts.append(soft * soft_scale)
+            keep_hard = hard is not None and not p.drop_hard
+            h_parts.append(hard * hard_scale if keep_hard else np.full_like(soft, np.nan))
         if not t_parts:
             raise SourceUnavailable(
                 f"[{self.name}] no GOES-{p.satellite} data for {p.start}..{p.end}"

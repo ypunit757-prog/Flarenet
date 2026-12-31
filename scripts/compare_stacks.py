@@ -77,6 +77,12 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", type=Path, help="default: <candidate>/compare_vs_current")
     a = ap.parse_args(argv)
+    for what, folder in (("current", a.current), ("candidate", a.candidate)):
+        if not folder.is_dir():
+            print(
+                f"The {what} folder {folder} does not exist: the run that makes it has not finished (or has not been started)."
+            )
+            return 2
 
     results = {
         d: compare(a.current, a.candidate, a.bootstrap, a.alpha, a.seed, d) for d in a.datasets

@@ -31,6 +31,9 @@ class SourceSpec:
     )
     scaling_params: dict[str, Any] = field(default_factory=dict)  # options of the scaling policy
     weight: float = 1.0  # relative sampling weight when several train sources are mixed
+    train_only: bool = (
+        False  # role train, but every window trains: none goes to validation or the held-out test
+    )
 
 
 @dataclass
@@ -225,6 +228,10 @@ class Config:
         for s in self.sources:
             if s.role not in ROLES:
                 raise ValueError(f"Source {s.name!r}: role must be one of {ROLES}, got {s.role!r}")
+            if s.train_only and s.role != "train":
+                raise ValueError(
+                    f"Source {s.name!r}: train_only needs role 'train', got {s.role!r}"
+                )
             if not s.name.replace("_", "").replace("-", "").isalnum():
                 raise ValueError(f"Source name {s.name!r} must be alphanumeric, '-' or '_'")
         d = self.data
