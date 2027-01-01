@@ -116,3 +116,32 @@ Reading, by the rules fixed in `regimes.py`:
 
 Nothing here changes the live model. It is a limitation to state: after only C-class activity the alerts catch few of the
 M/X flares that follow, and the all-clear means little there.
+
+### The same audit on the region-level challenger (run 2027-01-01)
+
+The region-level model (`runs/goes_all_chrono_region`, alert threshold 0.176 against 0.184 for the live stack) was audited the
+same way, to see whether magnetic data helps where the live stack is weakest: the Sun that has only produced C flares. That
+situation was picked after seeing the live result, so a gain there would have been a hypothesis, not a finding. There is none.
+This audit compares point estimates side by side; the paired comparison with intervals stays `scripts/compare_stacks.py`.
+
+After C flares only, live stack against region candidate:
+
+| | GOES-18 live | GOES-18 region | GOES-16 live | GOES-16 region |
+|---|---|---|---|---|
+| AUC | 0.716 [0.659, 0.769] | 0.716 [0.660, 0.772] | 0.622 [0.544, 0.702] | 0.635 [0.562, 0.707] |
+| observed / forecast | 0.80 [0.62, 0.98] | 0.81 [0.63, 1.00] | 0.98 [0.75, 1.26] | 1.05 [0.80, 1.34] |
+| windows alerted % | 4.1 | 4.7 | 25.8 | 24.7 |
+| POD | 0.16 [0.08, 0.24] | 0.17 [0.10, 0.26] | 0.43 [0.31, 0.55] | 0.41 [0.31, 0.53] |
+| all-clear followed by an M/X flare % | 5.0 [3.8, 6.4] | 5.0 [3.7, 6.3] | 11.2 [8.0, 15.7] | 11.3 [7.9, 15.7] |
+
+Over all windows the AUC is 0.831 against 0.834 on GOES-18 and 0.759 against 0.760 on GOES-16, the same small shifts as in
+the paired comparison (no established difference). In the other situations the two stacks read alike as well; the higher POD
+of the region candidate after an M/X flare 6 to 24 h earlier on GOES-18 (0.70 against 0.63) comes with a lower threshold
+(0.176 against 0.184) and the same AUC (0.706 against 0.704), so it is the alert level, not better ranking.
+
+Reading: magnetic region data did not help in the situation where it was most expected to. The live stack stays. The
+weakness after C-only activity shows in both stacks tried here, so it is not specific to the tree stack.
+
+The website was checked for wording that would turn "no alert" into an all-clear (`all clear`, `safe`, `quiet Sun` in
+`frontend/src` and `backend`): none found. Keep it that way, because after C-only activity a missing alert is almost no
+safer than not forecasting (table above, GOES-18: 5.0 % against 5.7 %).
