@@ -670,3 +670,18 @@ How to read it, without more than the numbers allow:
 none, and those satellites' short channels cannot be calibrated against GOES-16, so they are not pursued. The live model, the
 frozen files in `models/` and the forward test stay as they are. The comparison folder is
 `runs/goes_all_chrono_more_gbm_live/` (`compare_vs_current.md` and `.json`); it is not committed.
+
+## Other systems' inputs, and a regime audit (2026-12-31)
+
+`docs/OTHER_SYSTEMS.md` lists the data and method of the operational and research systems (NOAA SWPC, MOSWOC, SIDC, MAG4, DAFFS,
+Deep Flare Net, FLARECAST, Moirai2 on GOES), marks each input as used, tested without established gain, not tested or not
+reproducible, and lists the documented weaknesses of existing systems with what is known about FlareNet on each. The one input of
+an operating system that this project has not touched is AIA ultraviolet and EUV brightening (Deep Flare Net); it needs a
+feasibility probe before any claim about cost or gain.
+
+`scripts/regime_audit.py` is the measurable part of that list: it scores the live stack separately after large flares, after
+C flares only and after a quiet day: calibration, ranking, and how often an all-clear is followed by a flare. NOAA's forecast was
+found weak on all-clear days and on the first flare after a quiet spell, so those are the questions to ask of FlareNet. It trains
+nothing. First real run (2027-01-01), recorded in `docs/OTHER_SYSTEMS.md`: the probabilities are believable wherever there
+are many flares; the weak spot is flares after only C-class activity (28 % of GOES-18 flare windows, 16 % of them caught at the
+alert threshold); the quiet-Sun case could not be tested (no flares in 590 windows).
