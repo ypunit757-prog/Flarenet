@@ -51,6 +51,57 @@ def sharp_extra(cache_dir: str, latency_min: float):
     return extra
 
 
+def euvs_extra(cache_dir: str, latency_min: float, switch=None, apply_flag: bool = True):
+    """The ``extra`` hook of ``set_features``: EUVS features aligned to the forecast times, with a coverage report.
+
+    GOES-16 files serve the times before ``switch`` and GOES-18 files the times from it on (the split of the config:
+    ``goes18_test`` starts there). With files of one satellite only, that satellite serves every time."""
+    import pandas as pd
+
+    from flarenet.euvs import attach, load_satellite, minute_features
+
+    feats = {}
+    for sat in (16, 18):
+        df, infos = load_satellite(cache_dir, sat, apply_flag=apply_flag)
+        if df.empty:
+            continue
+        feats[sat] = minute_features(df)
+        miss = sorted({m for i in infos for m in i["missing"]})
+        print(f"EUVS GOES-{sat}: {len(infos)} yearly files, {df.index.min():%Y-%m-%d} to {df.index.max():%Y-%m-%d}"
+              + (f"; lines missing in some file: {', '.join(miss)}" if miss else ""))  # fmt: skip
+    if not feats:
+        raise SystemExit(f"No EUVS files in {cache_dir}: run scripts/euvs_fetch.py first.")
+    if len(feats) == 2 and switch is None:
+        raise SystemExit(
+            "Files of two satellites need the time at which the second takes over: pass --euvs-switch."
+        )
+    sats = sorted(feats)
+    segments = [(None, sats[0])]
+    if len(sats) == 2:
+        t = pd.Timestamp(switch)
+        segments.append(
+            (t.tz_localize("UTC") if t.tzinfo is None else t.tz_convert("UTC"), sats[1])
+        )
+
+    def extra(times):
+        out = attach(feats, segments, times, latency_min=latency_min)
+        have = float(out.notna().mean().mean()) if len(out) else float("nan")
+        first = out.get("euv_irr_304_rel24")
+        print(f"EUVS: {have:.0%} of the {len(out)} x {out.shape[1]} feature values are present"
+              + (f"; {float(first.notna().mean()):.0%} of the forecast times have the irr_304 features" if first is not None else ""))  # fmt: skip
+        return out
+
+    return extra
+
+
+def _eval_start(cfg):
+    """Start of the ``goes18_test`` source of the config (where GOES-18 takes over from GOES-16), or None."""
+    try:
+        return str(cfg.source("goes18_test").params["start"])[:10]
+    except (KeyError, AttributeError, TypeError):
+        return None
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("-c", "--config", required=True)
@@ -74,6 +125,16 @@ def main(argv=None) -> int:
                          "never installed live; judge it with scripts/compare_stacks.py")  # fmt: skip
     ap.add_argument("--sharp-latency-min", type=float, default=180.0,
                     help="how old a SHARP record must be before a forecast may use it (measure it with scripts/sharp_check.py)")  # fmt: skip
+    ap.add_argument("--euvs", metavar="CACHE_DIR",
+                    help="EXPERIMENT: add GOES-R EUVS ultraviolet irradiance features from the files fetched by scripts/euvs_fetch.py; "
+                         "never installed live; judge it with scripts/compare_stacks.py")  # fmt: skip
+    ap.add_argument("--euvs-latency-min", type=float, default=10.0,
+                    help="how old an EUVS minute must be before a forecast may use it")  # fmt: skip
+    ap.add_argument("--euvs-switch", metavar="YYYY-MM-DD",
+                    help="first day served by the GOES-18 EUVS files (default: the start of the config's goes18_test source)")  # fmt: skip
+    ap.add_argument(
+        "--euvs-ignore-flags", action="store_true", help="use EUVS values whatever their flag says"
+    )
     ap.add_argument("--bootstrap", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args(argv)
@@ -91,6 +152,12 @@ def main(argv=None) -> int:
             "--install cannot be combined with --sharp: the live forecast has no magnetic data yet."
         )
         return 2
+    if a.install and a.euvs:
+        print("--install cannot be combined with --euvs: the live forecast reads no EUVS data yet.")
+        return 2
+    if a.sharp and a.euvs:
+        print("--sharp and --euvs are separate experiments: run them one at a time.")
+        return 2
     cfg = load_config(a.config)
     ckpt = Path(a.checkpoint) if a.checkpoint else cfg.run_dir / "checkpoint.pt"
     if not ckpt.exists():
@@ -106,6 +173,11 @@ def main(argv=None) -> int:
     if a.sharp:
         suffix += "_sharp"
         extra = sharp_extra(a.sharp, a.sharp_latency_min)
+    elif a.euvs:
+        suffix += "_euvs"
+        extra = euvs_extra(
+            a.euvs, a.euvs_latency_min, a.euvs_switch or _eval_start(cfg), not a.euvs_ignore_flags
+        )
     else:
         extra = None
     out = Path(a.out) if a.out else Path(cfg.paths.runs_dir) / f"{cfg.run_name}{suffix}"

@@ -685,3 +685,13 @@ found weak on all-clear days and on the first flare after a quiet spell, so thos
 nothing. First real run (2027-01-01), recorded in `docs/OTHER_SYSTEMS.md`: the probabilities are believable wherever there
 are many flares; the weak spot is flares after only C-class activity (28 % of GOES-18 flare windows, 16 % of them caught at the
 alert threshold); the quiet-Sun case could not be tested (no flares in 590 windows).
+
+Other public data (GOES-R EUVS irradiance, AIA synoptic images, SUVI composites) is described in `docs/OTHER_SYSTEMS.md` under
+"Other public data not used so far" with `scripts/data_options_check.py`, a probe that reads what is available from the Mac and
+trains nothing.
+
+Of those, only EUVS turned out to be reachable (all 541 GOES-18 test days have data; the 30.4 nm line and the far-UV lines react
+to large flares in the one week probed). It is tried as a challenger with `bash scripts/try_euvs.sh`: relative features from
+eight lines added to the tree stack, judged by `compare_stacks.py` at alpha 0.01 (the fifth candidate on the GOES-18 test set),
+`models/` untouched. Result (2027-01-02): no established difference on GOES-18 (AUC 0.831 live, 0.828 with EUVS, difference -0.0036 [-0.0079, +0.0004] at 99 %), so the live stack stays; the fifth candidate in a row without an established gain. AIA and SUVI were not reachable at their
+documented paths. Details and caveats are in `docs/OTHER_SYSTEMS.md`, "The EUVS challenger (update 50)".

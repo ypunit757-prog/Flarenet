@@ -145,3 +145,202 @@ weakness after C-only activity shows in both stacks tried here, so it is not spe
 The website was checked for wording that would turn "no alert" into an all-clear (`all clear`, `safe`, `quiet Sun` in
 `frontend/src` and `backend`): none found. Keep it that way, because after C-only activity a missing alert is almost no
 safer than not forecasting (table above, GOES-18: 5.0 % against 5.7 %).
+
+
+### Other public data not used so far (checked 2027-01-02)
+
+Three public archives hold data taken on the same Sun as the GOES X-ray channels. What the documentation says, and what is
+still unknown:
+
+| data | what it is | where | what the documentation says |
+|---|---|---|---|
+| GOES-R EUVS, level 2, 1-minute averages | full-disk irradiance in a few EUV/FUV lines, the Mg II index, modelled spectrum | NCEI / NGDC, NetCDF, yearly files per satellite (`.../goesNN/l2/data/euvs-l2-avg1m_science/`) | lines include He II 25.6 and 30.4 nm (transition region) and Fe XV 28.4 nm (corona); built from 30 s L1b data; the catalogue lists seven EUV/FUV lines and the Mg II index |
+| SDO/AIA synoptic | full-disk EUV images reduced to 1024 x 1024 (2.4 arcsec pixels), one file per wavelength | JSOC, FITS, `https://jsoc1.stanford.edu/data/aia/synoptic/` | 2-minute cadence; definitive files about 7 days after observation; a near-real-time copy at 3-minute cadence with 15 to 20 min latency in `synoptic/nrt` |
+| GOES-R SUVI, level 2 composite images | full-disk EUV images, 1280 x 1280 (2.5 arcsec pixels), six wavelengths (94, 131, 171, 195, 284, 304 A) | NCEI / NGDC, FITS | level-2 cadence 4 min; SUVI date range 2018-05-05 to now (NCEI's SUVI guide for AIA users) |
+
+What the search found about their use for flare prediction, and what it did not:
+
+* Deep Flare Net (operational at NICT) takes AIA 1600 and 131 A data among its inputs (table above), and Nishizuka et al. (2017),
+  the model it grew from, listed UV brightening among its features. The 2025 full-disk deep-learning paper of Francisco et al.
+  (ApJ 985, 108) states in its abstract that models combining AIA EUV images as inputs show improved performance. What was not
+  read: the horizon, the baseline and the size of that gain.
+* A 2023 Space Weather Workshop abstract (Johns Hopkins APL) proposes GOES EUVS transition-region irradiance as an early
+  indication of flare onset: a concept with preliminary data, not a result. The "hot onset precursor" work (arXiv 2509.05234)
+  uses full-disk irradiance to nowcast the size and time of a flare that has begun; that is a different task from forecasting
+  6 h ahead.
+* No study was found in which full-disk EUVS irradiance improves a 6 h M/X forecast. "None found" is not "none exists".
+
+What is known about this project: five different changes (SHARP disk summaries, a daily sunspot-region summary, a more recent
+training split, a per-region magnetic model, GOES-15 more history) gave no established gain on the GOES-18 test, so the prior
+for a sixth input is low. Full-disk irradiance also has a structural problem: during flares it mostly repeats the X-ray flux the
+model already has, so it can only help through what it shows BEFORE the X-ray flux moves. Images (AIA, SUVI) keep the position of
+the brightening, so they can in principle show which region is heating, at a much higher cost: disk, download time, and a
+live-data path (AIA's definitive files lag 7 days, the near-real-time copy differs).
+
+`scripts/data_options_check.py` (no training, writes only `runs/data_options_check/`) reads the three archives from the Mac and
+says which years and satellites EUVS has, lists the variables, measures on one flare-rich week how each EUVS line moves around
+M/X flare peaks (its rise around the peaks against the rise at random quiet times, with a binomial p-value, and its rank
+correlation with the X-ray flux), counts from inside the yearly files how many days of the GOES-18 test period really hold data,
+downloads and reads one AIA image, and lists SUVI's folder and file size, with the disk and time each would need for the whole
+period. It measures availability and flare response, not forecast skill. A challenger built on any of it would be the fifth
+candidate scored on GOES-18, so `scripts/compare_stacks.py` would use alpha 0.05 / 5 = 0.01, and `models/` stays untouched.
+
+### First real run of the probe (2027-01-02), and what it got wrong
+
+What the archives showed (from the Mac):
+
+* EUVS listing: GOES-16 yearly files named 2017 to 2025 (10 files), GOES-17 2018 to 2023 (7), GOES-18 2022 to 2026 (6, yearly
+  2022 to 2026). By file name that covers 100 % of both the training period and the GOES-18 test period. That is only by name:
+  a file named `y2026` on 2027-01-02 may stop before 2026-09-30. It was not read in that run.
+* The 2024 GOES-18 file (`..._g18_y2024_v1-0-7.nc`, 40 MB, 78 s to download) has 527,040 one-minute rows and these lines:
+  `irr_256`, `irr_284`, `irr_304`, `irr_1175`, `irr_1216`, `irr_1335`, `irr_1405` (W/m2, 25.6 to 140.5 nm), `MgII_EXIS`,
+  `MgII_standard`, 1-nm band versions of 28.4, 30.4 and 121.6 nm, a `_flag`, `_flag_excluded` and `_num` variable per line, and a
+  23-bin modelled spectrum. What the flag values mean is in the EUVS readme; the probe now counts them and does not apply them.
+* AIA: the request for `.../synoptic/2024/` returned HTTP 404, although the folder hierarchy is the documented one (year, month,
+  day, `H<hh>00`, `AIA<YYYYMMDD>_<HHMM>_<wavelength>.fits`, per sunpy's `AIASynopsisClient`). The probe had relied on listing every
+  level.
+* SUVI: the root listing of `suvi-l2-ci131/` parsed as empty, so the layout is still unknown.
+
+What was wrong in the probe, and is fixed in update 49:
+
+* The variable filter looked for "irradiance", "Mg" or "index" and the EUVS lines are called `irr_*`: only the two Mg II indices
+  were compared (rank correlation +0.25 with the X-ray flux on 2024-05-08 to 05-14, both). The seven lines were not looked at.
+* That week is not quiet-versus-flare: 4,279 of 9,906 matched minutes were at M/X level and the quiet contrast had no minutes
+  (as far as the empty columns show, none below 1e-6). The measure now uses the peaks of the flares and random times away from
+  them, which works however active the week is.
+* Coverage is now also read from inside the yearly files of 2025 and 2026, not only from their names.
+* AIA goes straight to the documented hour folder and, if that cannot be listed, to the documented file name; when a listing
+  is empty or a folder is missing the probe prints what the server returned.
+
+No conclusion about EUVS, AIA or SUVI can be drawn from that first run.
+
+### Second real run of the probe (2027-01-02, update 49)
+
+EUVS worked from end to end; AIA and SUVI still did not.
+
+**Coverage, read from inside the files.** The 2025 and 2026 GOES-18 yearly files (the test period, 2025-04-08 to 2026-09-30)
+were downloaded (about 100 s for the 2026 file) and opened. All 541 of 541 test days have at least half their minutes valid for
+`irr_304` (finite, positive, flags not applied); the last day with data is 2026-09-30. The monthly valid share is 96 to 99 %
+(96 % in the equinox months 2025-09, 2026-03 and 2026-09). GOES-16 files (the training period) were only checked by name: what
+they hold, in particular for early 2017, has not been read. The fetch step of the challenger reads them.
+
+**Flags.** In the sample week every line had flag 0 for 98.3 % of minutes and flag 4 for 1.7 %. What 4 means is in the EUVS
+readme and has not been read here. It is not flares (at least 43 % of that week's minutes were in flares). The challenger treats
+flagged minutes as missing, and its fetch table says how many flagged minutes still carried a value.
+
+**Response to flares, 2024-05-08 to 05-14** (66 M/X peaks in the X-ray flux, 64 with EUV data, 9,906 matched minutes). "Flare" is
+the median rise of the line around a peak, "control p90" the 90th percentile of the same rise at random times away from flares,
+"above" the share of peaks whose rise beat the control p90 (10 % if the line does not react), "rank" the rank correlation with
+the X-ray flux over all matched minutes.
+
+| line | flare | control p90 | above | rank | reading |
+|---|---|---|---|---|---|
+| He II 30.4 nm (`irr_304`) | 2.3 % | 1.3 % | 67 % | +0.63 | rises |
+| 117.5 nm (`irr_1175`) | 5.9 % | 3.9 % | 70 % | +0.46 | rises |
+| 133.5 nm (`irr_1335`) | 3.6 % | 2.3 % | 70 % | +0.57 | rises |
+| 140.5 nm (`irr_1405`) | 7.3 % | 3.7 % | 70 % | +0.43 | rises |
+| Fe XV 28.4 nm (`irr_284`) | 1.3 % | 1.7 % | 42 % | +0.18 | small rise, within the quiet-time spread |
+| He II 25.6 nm (`irr_256`) | 1.2 % | 1.3 % | 48 % | +0.30 | small rise, within the quiet-time spread |
+| Ly-alpha 121.6 nm (`irr_1216`) | 0.6 % | 0.7 % | 42 % | +0.24 | small rise, within the quiet-time spread |
+| Mg II (`MgII_EXIS`, `MgII_standard`) | 0.1 to 0.3 % | 0.1 to 0.4 % | 39 to 41 % | +0.25 | small rise, within the quiet-time spread |
+
+All binomial p-values are below 0.0001. The probe's first wording called the last four rows "a weak, uncertain response". That
+was wrong: they are statistically clear (well above the 10 % expected by chance) but small next to the normal wobble of the
+line, and update 50 words them that way.
+
+How to read it, and how not to:
+
+* The He II 30.4 nm line and the far-UV lines (117.5, 133.5, 140.5 nm) react to the large flares of that week, and with rank
+  correlations of 0.43 to 0.63 they are partly related to the X-ray flux, not copies of it.
+* That is a *concurrent* response. It says the lines carry flare information. It does not say they carry information about a flare
+  that has not happened yet, which is what a 6 h forecast needs, and nothing here measures that.
+* It comes from one week, the extreme storm week of May 2024. Lines that respond to X-class flares may not respond to C-class
+  ones, and the quiet Sun was not in the sample.
+* No study was found in which full-disk EUVS irradiance improves a 6 h M/X forecast. "None found" is not "none exists". A
+  JHUAPL abstract proposes EUVS as an early flare-onset indicator; that is a concept, not a result.
+
+**AIA (JSOC synoptic).** The top folder `https://jsoc1.stanford.edu/data/aia/synoptic/` is listable (an nginx index with year
+folders from 2010), but the hour folder `.../2024/05/10/H1200/` and the documented file `AIA20240510_1200_0131.fits` both gave
+HTTP 404, and so did `.../synoptic/2024/` in the first run although the top listing names it. So either recent years are not
+served at that path, or the server does not accept these requests from that machine. The probe now lists the year folders, tries
+the newest three, follows the newest folders down, and says whether 2025 and 2026 are named at all. Until that is answered, AIA
+is not a usable option, and no disk or time estimate for it means anything.
+
+**SUVI (NCEI).** The documented `suvi-l2-ci131/` folder returns a web-app page (about 1.1 kB of HTML from the space-weather
+portal) with no links, not a listing. SUVI shows the same Sun as AIA, so it is not pursued.
+
+### The EUVS challenger (update 50)
+
+The one new data source that is both reachable and cheap (about 11 yearly files of about 40 MB, roughly 450 MB in total) is EUVS,
+so it is tried as a challenger. It changes nothing in `models/`.
+
+**Features** (`src/flarenet/euvs/features.py`). For each of eight lines (`irr_256`, `irr_284`, `irr_304`, `irr_1175`, `irr_1216`,
+`irr_1335`, `irr_1405`, `MgII_standard`), on the one-minute series in log10 units: `rel24` (the last 10-minute mean minus the
+median of the previous 24 h), `d30` and `d180` (change of that mean over 30 and 180 minutes) and `max90` (largest value in the
+last 90 minutes minus the 24 h median), 32 columns in all. They are relative on purpose: GOES-16 (training) and GOES-18 (test)
+have different calibrations, and an absolute level would let the trees learn the instrument. A test checks that a change of
+scale by a factor of 7 changes none of the features. Only the minute 10 minutes before each forecast time and earlier minutes are
+used (a test rewrites the future and checks nothing earlier changes); a gap gives a missing value, never an old one. The window
+tolerances are 3 of 10 minutes for the mean, 720 of 1,440 for the median and 30 of 90 for the maximum.
+
+**How it is run.** `scripts/try_euvs.sh` runs three steps, each skipped when its result file is already there: (1) fetch the yearly
+files (`scripts/euvs_fetch.py`; the two GOES-18 files already on the Mac are copied, not downloaded again) and print per satellite
+and year how many minutes, how many valid, first and last day, which lines are missing and how many flagged minutes had a value;
+(2) rebuild the live stack with the EUVS features added (`scripts/gbm_6h.py --live-compatible --euvs runs/euvs_cache`, same network
+checkpoint, trees and stack refitted on the training and validation windows only) into `runs/goes_all_chrono_gbm_live_euvs`;
+(3) `scripts/compare_stacks.py runs/goes_all_chrono_gbm_live runs/goes_all_chrono_gbm_live_euvs --alpha 0.01`.
+
+**The rule, fixed before the result is known.** It is the paired 72 h block bootstrap of `compare_stacks.py`: the challenger
+counts as better only if the interval of the AUC difference on the GOES-18 test windows lies entirely above 0 and the upper end
+of the Brier difference is at most 0. This is the fifth candidate scored on that test set, so alpha is 0.05 / 5 = 0.01. Four
+earlier candidates showed no established gain (SHARP disk summaries, a more recent training split, region-level magnetic
+features, more GOES-15 history), which is the reason to expect a small or null result here too. `--install` is refused with
+`--euvs`: the live forecast reads no EUVS data, so an improvement could not be deployed as it stands, and installing a model
+that expects it would break the 30-minute refresh.
+
+**What a positive result would still need.**
+
+* The files are the science-quality, reprocessed ones. The operational feed that a live forecast would read can differ, so any
+  gain has to be repeated on that feed before anything goes live.
+* A gain would need to be confirmed out of sample in the forward test. Promoting any model restarts that test, which is the
+  owner's decision.
+* GOES-16 coverage in early 2017 was not read; early training windows may have missing EUVS features (the trees accept them).
+* The flag meaning is unchecked. Flagged minutes are treated as missing; `--euvs-ignore-flags` gives the other reading.
+
+#### Result (2027-01-02): no established difference
+
+What the files hold (flags applied): 9 GOES-16 yearly files from 2017-02-07 to 2025-04-05 and 2 GOES-18 files, all eight lines in
+every file. `irr_304` is valid for 96.4 to 97.9 % of minutes in every year except 2017 (89.2 %). About 0.5 % of all line values
+carry a non-zero flag and still have a value (20,000 to 26,000 per year summed over the eight lines), so the choice of how to
+treat flags changes few values. The challenger had its data: 99 % of the 32 features present in the training windows, 100 % of
+the test forecast times had the `irr_304` features.
+
+Live stack against the EUVS stack on the same GOES-18 test windows (12,668 windows, 1,646 followed by an M/X flare), 99 %
+paired block-bootstrap intervals of candidate minus live:
+
+| metric | live | EUVS | difference | 99 % interval |
+|---|---|---|---|---|
+| AUC | 0.831 | 0.828 | -0.0036 | [-0.0079, +0.0004] |
+| Brier | 0.086 | 0.087 | +0.0009 | [+0.0001, +0.0018] |
+| TSS | 0.489 | 0.487 | -0.0026 | [-0.0163, +0.0126] |
+| POD | 0.640 | 0.658 | +0.0182 | [+0.0063, +0.0333] |
+| FAR | 0.611 | 0.635 | +0.0239 | [+0.0129, +0.0373] |
+
+Verdict under the rule fixed in advance: **no established difference**; the live model stays. The later part of the GOES-16
+training source, as a weaker check, agrees (AUC 0.759 against 0.759, difference +0.0003 [-0.0049, +0.0055]).
+
+Reading, without stretching it:
+
+* The ranking (AUC) did not improve; its point estimate is slightly lower. The Brier score is very slightly worse and its
+  interval lies just above zero, so if anything the probabilities got a little less sharp, not better.
+* POD and FAR both rose while TSS did not move. That is the fixed alert threshold landing at a different point on an
+  unchanged curve, not a better forecast.
+* The lines respond to large flares *while* they happen (see the probe results above). As features for a 6 h forecast, those
+  32 relative summaries added nothing measurable to what the X-ray history and the network already give.
+* This tests one design: relative summaries of eight lines, in the tree stack only, the network unchanged, with the science-quality
+  files. It does not show that no use of EUVS could help (raw 30 s data, the network instead of the trees, a pre-flare brightening
+  detector were not tried).
+* It is the fifth candidate scored on GOES-18 without an established gain (SHARP disk summaries, a more recent training split,
+  region-level magnetic features, more GOES-15 history, EUVS). A sixth candidate would be judged at alpha 0.05 / 6, about 0.0083.
+
+Nothing from this run is installed and `models/` was not touched.
