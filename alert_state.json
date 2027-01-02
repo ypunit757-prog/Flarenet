@@ -1,6 +1,6 @@
 {
- "last_checked": "2027-01-02T00:02:38Z",
- "in_alert": false,
- "last_announced": "2027-01-01T15:32:21Z",
- "episode_id": null
+ "last_checked": "2027-01-02T00:32:14Z",
+ "in_alert": true,
+ "last_announced": "2027-01-02T00:32:14Z",
+ "episode_id": "risk-2027-01-02T00:01:00Z"
 }
